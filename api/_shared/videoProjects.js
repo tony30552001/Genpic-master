@@ -131,7 +131,7 @@ const synthesizeProjectNarrations = async ({ projectId, tenantId, storyboard }) 
     let synthesized;
     try {
       synthesized = await synthesizeSpeech({
-        speechConfig,
+        config: speechConfig,
         text: shot.narration,
         voice,
       });

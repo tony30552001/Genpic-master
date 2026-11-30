@@ -3,6 +3,8 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const db = require("../db");
+const blobStorage = require("../blobStorage");
+const speechTts = require("../speechTts");
 const videoModels = require("../videoModels");
 const videoPolicy = require("../videoPolicy");
 const videoStoryboard = require("../videoStoryboard");
@@ -10,9 +12,12 @@ const videoModelFamilies = require("../videoModelFamilies");
 const videoRenderClient = require("../videoRenderClient");
 
 db.query = vi.fn();
+blobStorage.uploadGeneratedBlob = vi.fn(async ({ blobName, contentType }) => ({ blobName, contentType }));
+speechTts.synthesizeSpeech = vi.fn();
 videoModels.withVideoModelTransaction = vi.fn();
 videoModels.resolveVideoModel = vi.fn(async () => ({ family: "kling-v3-pro", maxDurationSeconds: 15, allowAudio: true }));
 videoPolicy.ensureVideoSettings = vi.fn();
+videoPolicy.resolveSpeechConfig = vi.fn();
 videoStoryboard.normalizeStoryboard = vi.fn((storyboard) => ({ global: {}, shots: [], ...storyboard }));
 videoStoryboard.planSegments = vi.fn();
 videoModelFamilies.validateVideoOptions = vi.fn(({ durationSeconds, generateAudio = false }) => ({
@@ -170,5 +175,53 @@ describe("createVideoProject reuse", () => {
     expect(result.segments).toEqual([]);
     expect(client.query.mock.calls.some(([sql]) => sql.includes("AS count FROM video_generation_jobs"))).toBe(false);
     expect(client.query.mock.calls.at(-1)).toEqual([expect.stringContaining("INSERT INTO video_renders"), ["static-p1"]]);
+  });
+
+  it("passes resolved tenant speech config as `config` to synthesizeSpeech when narrations exist", async () => {
+    const resolvedConfig = { apiKey: "secret", region: "eastus2", endpoint: null, defaultVoice: "zh-TW-HsiaoChenNeural" };
+    videoPolicy.resolveSpeechConfig.mockResolvedValue(resolvedConfig);
+    speechTts.synthesizeSpeech.mockResolvedValue({
+      audioBuffer: Buffer.from("RIFF"),
+      contentType: "audio/wav",
+      durationSeconds: 3.2,
+      characters: 8,
+      cues: [{ start: 0, end: 3.2, text: "美食街清潔檢查" }],
+    });
+    videoStoryboard.planSegments.mockReturnValue([]);
+    const client = {
+      query: vi.fn(async (sql) => {
+        if (sql.includes("FROM users")) return { rows: [{ video_enabled: true, video_unlimited: false }] };
+        if (sql.includes("INSERT INTO video_projects")) return { rows: [{ id: "narr-p1" }] };
+        return { rows: [] };
+      }),
+    };
+    videoModels.withVideoModelTransaction.mockImplementation(async (_tenantId, action) => action(client));
+
+    await createVideoProject({
+      tenantId: "t",
+      userId: "u",
+      modelKey: "kling",
+      storyboard: {
+        title: "美食街清潔作業速覽",
+        global: { voice: "zh-TW-HsiaoChenNeural" },
+        shots: [{
+          id: "s1",
+          source: "generate",
+          duration: 5,
+          script: "Food court floor inspection",
+          narration: "美食街清潔檢查",
+        }],
+      },
+    });
+
+    expect(speechTts.synthesizeSpeech).toHaveBeenCalledWith({
+      config: resolvedConfig,
+      text: "美食街清潔檢查",
+      voice: "zh-TW-HsiaoChenNeural",
+    });
+    expect(blobStorage.uploadGeneratedBlob).toHaveBeenCalledWith(expect.objectContaining({
+      contentType: "audio/wav",
+      blobName: expect.stringContaining("/narration/s1.wav"),
+    }));
   });
 });
