@@ -123,11 +123,11 @@ describe("AdminPanel section loading", () => {
     expect(getAdminVideoUsage).not.toHaveBeenCalled();
   });
 
-  it("shows partial pricing, narration characters and actual output minutes; reapplies report filters", async () => {
+  it("shows partial pricing, resolution, narration characters and actual output minutes; reapplies report filters", async () => {
     const row = { userId: "u", displayName: "測試帳號", videoUnlimited: true, modelKey: "free", mode: "t2v",
-      durationSeconds: 5, generateAudio: true, usedElements: false, jobCount: 1, generatedSeconds: 5, pricePerSecondUsd: 0, estimatedCostUsd: 0 };
+      resolution: "1080P", durationSeconds: 5, generateAudio: true, usedElements: false, jobCount: 1, generatedSeconds: 5, pricePerSecondUsd: 0, estimatedCostUsd: 0 };
     getAdminVideoUsage.mockResolvedValueOnce({
-      rows: [row, { ...row, modelKey: "unknown", usedElements: null, pricePerSecondUsd: null, estimatedCostUsd: null }],
+      rows: [row, { ...row, modelKey: "unknown", resolution: null, usedElements: null, pricePerSecondUsd: null, estimatedCostUsd: null }],
       generatedSeconds: 10, unpricedSeconds: 5, knownCostUsd: 0, renderCount: 1, knownOutputMinutes: 1.5, unknownDurationCount: 0, narrationCharacters: 320,
     }).mockRejectedValueOnce(new Error("報表暫時無法載入"));
     renderPanel();
@@ -138,8 +138,10 @@ describe("AdminPanel section loading", () => {
     expect(screen.getByText("320 字")).toBeVisible();
     const free = screen.getByText("free").closest("tr");
     expect(within(free).getByText("不限額")).toBeVisible();
+    expect(within(free).getByText("1080P")).toBeVisible();
     expect(within(free).getAllByText(/US\$0\.00/)).toHaveLength(2);
     const unknown = screen.getByText("unknown").closest("tr");
+    expect(within(unknown).getByText("—")).toBeVisible();
     expect(within(unknown).getByText("未記錄")).toBeVisible();
     expect(within(unknown).getAllByText("未定價")).toHaveLength(2);
     fireEvent.change(screen.getByRole("combobox", { name: "模型識別碼" }), { target: { value: "unknown" } });

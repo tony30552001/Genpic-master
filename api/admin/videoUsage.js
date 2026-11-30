@@ -35,18 +35,28 @@ const handleVideoUsage = async (context, req, { tenantId }) => {
   const [jobs, renders] = await Promise.all([
     query(
       `SELECT w.user_id, u.display_name, u.email, u.video_unlimited, w.model_key,
-              w.mode, w.duration_seconds, w.generate_audio, w.used_elements,
-              m.price_per_second_usd, COUNT(*) AS job_count,
+              w.mode, w.resolution, w.duration_seconds, w.generate_audio, w.used_elements,
+              tier.price_per_second_usd, COUNT(*) AS job_count,
               SUM(w.duration_seconds) AS generated_seconds,
-              SUM(w.duration_seconds) * m.price_per_second_usd AS estimated_cost_usd
+              SUM(w.duration_seconds) * tier.price_per_second_usd AS estimated_cost_usd
        FROM video_generation_jobs w
        JOIN users u ON u.id = w.user_id AND u.tenant_id = w.tenant_id
        LEFT JOIN video_models m ON m.model_key = w.model_key AND m.tenant_id = w.tenant_id
+       CROSS JOIN LATERAL (
+         SELECT CASE
+           WHEN m.family = 'kling-v3-pro' THEN
+             (m.pricing_usd ->> CASE WHEN w.generate_audio THEN 'audio_on' ELSE 'audio_off' END)::numeric
+           WHEN m.family = 'minimax-h3-max' THEN
+             (m.pricing_usd ->> UPPER(COALESCE(w.resolution, '')))::numeric
+           ELSE NULL
+         END AS price_per_second_usd
+       ) tier
        WHERE ${filter} AND w.reused_from_job_id IS NULL AND w.provider_request_id IS NOT NULL
          ${modelParam ? `AND w.model_key = ${modelParam}` : ""}
        GROUP BY w.user_id, u.display_name, u.email, u.video_unlimited, w.model_key,
-                w.mode, w.duration_seconds, w.generate_audio, w.used_elements, m.price_per_second_usd
-       ORDER BY u.email, w.model_key, w.mode, w.duration_seconds, w.generate_audio, w.used_elements`,
+                w.mode, w.resolution, w.duration_seconds, w.generate_audio, w.used_elements,
+                tier.price_per_second_usd
+       ORDER BY u.email, w.model_key, w.mode, w.resolution, w.duration_seconds, w.generate_audio, w.used_elements`,
       params
     ),
     query(
@@ -63,7 +73,8 @@ const handleVideoUsage = async (context, req, { tenantId }) => {
   const rows = jobs.rows.map((job) => ({
     userId: job.user_id, displayName: job.display_name || job.email, email: job.email,
     videoUnlimited: Boolean(job.video_unlimited), modelKey: job.model_key,
-    mode: job.mode, durationSeconds: job.duration_seconds, generateAudio: Boolean(job.generate_audio),
+    mode: job.mode, resolution: job.resolution || null, durationSeconds: job.duration_seconds,
+    generateAudio: Boolean(job.generate_audio),
     usedElements: job.used_elements == null ? null : Boolean(job.used_elements),
     jobCount: Number(job.job_count), generatedSeconds: Number(job.generated_seconds),
     pricePerSecondUsd: job.price_per_second_usd == null ? null : Number(job.price_per_second_usd),

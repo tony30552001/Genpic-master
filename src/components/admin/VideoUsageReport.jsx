@@ -16,7 +16,7 @@ const defaultFilters = () => {
   return { userId: "", modelKey: "", from: day.format(now - 29 * 86_400_000), to: day.format(now) };
 };
 const fieldClass = "grid min-w-0 gap-1.5 text-xs font-medium text-muted-foreground";
-const columns = ["使用者", "模型識別碼", "模式", "單段秒數", "音訊", "角色參考圖", "成功段數", "生成秒數", "每秒單價", "估算成本"];
+const columns = ["使用者", "模型識別碼", "模式", "解析度", "單段秒數", "音訊", "角色參考圖", "成功段數", "生成秒數", "每秒單價", "估算成本"];
 
 function Metric({ label, value, note }) {
   return (
@@ -93,13 +93,14 @@ export default function VideoUsageReport({ users, models, loadingUsers }) {
           </dl>
           <div className="space-y-2">
             <h3 className="font-semibold">生成明細</h3>
-            <AdminTable columns={columns} minWidth="min-w-[900px]" isEmpty={!report.rows.length} emptyMessage="篩選範圍內沒有成功生成的分段。">
+            <AdminTable columns={columns} minWidth="min-w-[960px]" isEmpty={!report.rows.length} emptyMessage="篩選範圍內沒有成功生成的分段。">
               {report.rows.map((row) => (
-                <tr key={JSON.stringify([row.userId, row.modelKey, row.mode, row.durationSeconds, row.generateAudio, row.usedElements])}
+                <tr key={JSON.stringify([row.userId, row.modelKey, row.mode, row.resolution, row.durationSeconds, row.generateAudio, row.usedElements])}
                   className="[&>td]:whitespace-nowrap [&>td]:px-4 [&>td]:py-3 [&>td]:tabular-nums">
                   <td><span>{row.displayName}</span>{row.videoUnlimited && <Badge variant="secondary" className="ml-2">不限額</Badge>}
                     <span className="block text-xs text-muted-foreground">{row.email}</span></td>
                   <td>{row.modelKey}</td><td>{row.mode === "i2v" ? "圖生影片" : "文生影片"}</td>
+                  <td>{row.resolution || "—"}</td>
                   <td>{row.durationSeconds}</td><td>{row.generateAudio ? "開啟" : "關閉"}</td>
                   <td>{row.usedElements == null ? "未記錄" : row.usedElements ? "使用" : "未使用"}</td>
                   <td>{number.format(row.jobCount)}</td><td>{number.format(row.generatedSeconds)}</td>

@@ -162,19 +162,41 @@ describe("AiModelSettings", () => {
     expect(refreshProfile).toHaveBeenCalledTimes(1);
   });
 
-  it.each([["", null], ["0", 0]])("persists an edited video price of %j without guessing a price", async (input, expected) => {
-    const model = { modelKey: "training", label: "訓練影片", family: "kling-v3-pro", deploymentName: "training",
-      maxDurationSeconds: 5, pricePerSecondUsd: 0.25, endpoint: "https://test.services.ai.azure.com/providers/falai/v1" };
-    const catalog = { models: [model], families: [{ id: model.family, label: "Kling", minDuration: 3, maxDuration: 15, supportsAudioToggle: true }] };
+  it.each([
+    ["", { audio_on: 0.1848 }],
+    ["0", { audio_off: 0, audio_on: 0.1848 }],
+  ])("persists edited tiered video prices (%j) without guessing omitted tiers", async (input, expected) => {
+    const model = {
+      modelKey: "training", label: "訓練影片", family: "kling-v3-pro", deploymentName: "training",
+      maxDurationSeconds: 5, pricingUsd: { audio_off: 0.1232, audio_on: 0.1848 },
+      endpoint: "https://test.services.ai.azure.com/providers/falai/v1",
+    };
+    const catalog = {
+      models: [model],
+      families: [{
+        id: model.family,
+        label: "Kling",
+        minDuration: 3,
+        maxDuration: 15,
+        supportsAudioToggle: true,
+        pricingDimension: "audio",
+        pricingTiers: [
+          { key: "audio_off", label: "無音訊" },
+          { key: "audio_on", label: "含音訊" },
+        ],
+      }],
+    };
     listAdminVideoModels.mockResolvedValue(catalog);
     updateAdminVideoModel.mockResolvedValue(catalog);
     const user = await renderPage();
     await user.click(await screen.findByRole("button", { name: "編輯 訓練影片" }));
-    const price = screen.getByRole("spinbutton", { name: "每秒單價（美元）" });
-    expect(price).toHaveValue(0.25);
-    fireEvent.change(price, { target: { value: input } });
+    const audioOff = screen.getByRole("spinbutton", { name: "無音訊（美元/秒）" });
+    const audioOn = screen.getByRole("spinbutton", { name: "含音訊（美元/秒）" });
+    expect(audioOff).toHaveValue(0.1232);
+    expect(audioOn).toHaveValue(0.1848);
+    fireEvent.change(audioOff, { target: { value: input } });
     await user.click(screen.getByRole("button", { name: "儲存影片模型" }));
-    expect(updateAdminVideoModel).toHaveBeenCalledWith("training", expect.objectContaining({ pricePerSecondUsd: expected }));
+    expect(updateAdminVideoModel).toHaveBeenCalledWith("training", expect.objectContaining({ pricingUsd: expected }));
   });
 
   it("requires a supported default quality before saving", async () => {

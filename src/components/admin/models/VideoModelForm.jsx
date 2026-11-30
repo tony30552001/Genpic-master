@@ -6,6 +6,16 @@ import { SelectField } from "@/components/ui/select-field";
 
 const fieldClass = "grid content-start gap-1.5 text-sm font-medium";
 
+const toPricingDraft = (pricingUsd) => {
+  const draft = {};
+  if (pricingUsd && typeof pricingUsd === "object") {
+    for (const [key, value] of Object.entries(pricingUsd)) {
+      if (value != null) draft[key] = String(value);
+    }
+  }
+  return draft;
+};
+
 const initialForm = (model, families) => model ? {
   modelKey: model.modelKey,
   label: model.label,
@@ -15,7 +25,7 @@ const initialForm = (model, families) => model ? {
   maxDurationSeconds: String(model.maxDurationSeconds),
   maxResolution: model.maxResolution || "1080P",
   allowAudio: Boolean(model.allowAudio),
-  pricePerSecondUsd: String(model.pricePerSecondUsd ?? ""),
+  pricingUsd: toPricingDraft(model.pricingUsd),
   apiKey: "",
 } : {
   modelKey: "",
@@ -26,7 +36,7 @@ const initialForm = (model, families) => model ? {
   maxDurationSeconds: "5",
   maxResolution: "768P",
   allowAudio: false,
-  pricePerSecondUsd: "",
+  pricingUsd: {},
   apiKey: "",
 };
 
@@ -38,17 +48,30 @@ export default function VideoModelForm({ model, catalog, onSubmit, onCancel }) {
     () => catalog.families.find((item) => item.id === form.family) || catalog.families[0],
     [catalog.families, form.family]
   );
+  const pricingTiers = family?.pricingTiers || [];
   const update = (field, value) => setForm((current) => ({ ...current, [field]: value }));
+  const updateFamily = (value) => setForm((current) => ({ ...current, family: value, pricingUsd: {} }));
+  const updateTierPrice = (tierKey, value) => setForm((current) => ({
+    ...current,
+    pricingUsd: { ...current.pricingUsd, [tierKey]: value },
+  }));
 
   const submit = async (event) => {
     event.preventDefault();
     setIsSaving(true);
     setError("");
+    const pricingUsd = {};
+    for (const tier of pricingTiers) {
+      const raw = form.pricingUsd[tier.key];
+      if (raw !== undefined && raw !== "") {
+        pricingUsd[tier.key] = Number(raw);
+      }
+    }
     try {
       await onSubmit({
         ...form,
         maxDurationSeconds: Number(form.maxDurationSeconds),
-        pricePerSecondUsd: form.pricePerSecondUsd === "" ? null : Number(form.pricePerSecondUsd),
+        pricingUsd,
         maxResolution: family?.supportsAudioToggle ? null : form.maxResolution,
       });
     } catch (caught) {
@@ -74,7 +97,7 @@ export default function VideoModelForm({ model, catalog, onSubmit, onCancel }) {
           <Input required maxLength={128} value={form.label} onChange={(event) => update("label", event.target.value)} />
         </label>
         <label className={fieldClass}>模型家族
-          <SelectField required disabled={Boolean(model)} value={form.family} onValueChange={(value) => update("family", value)} options={catalog.families.map((item) => ({ value: item.id, label: item.label }))} />
+          <SelectField required disabled={Boolean(model)} value={form.family} onValueChange={updateFamily} options={catalog.families.map((item) => ({ value: item.id, label: item.label }))} />
         </label>
         <label className={fieldClass}>部署名稱
           <Input required maxLength={128} readOnly={Boolean(model)} value={form.deploymentName} onChange={(event) => update("deploymentName", event.target.value)} className="font-mono" />
@@ -88,9 +111,6 @@ export default function VideoModelForm({ model, catalog, onSubmit, onCancel }) {
         <label className={fieldClass}>每支最長秒數
           <Input required type="number" min={family?.minDuration || 1} max={family?.maxDuration || 15} value={form.maxDurationSeconds} onChange={(event) => update("maxDurationSeconds", event.target.value)} />
         </label>
-        <label className={fieldClass}>每秒單價（美元）
-          <Input type="number" min="0" max="999999.999999" step="0.000001" value={form.pricePerSecondUsd} onChange={(event) => update("pricePerSecondUsd", event.target.value)} placeholder="留空表示未定價" />
-        </label>
         {!family?.supportsAudioToggle && (
           <label className={fieldClass}>最高解析度
             <SelectField required value={form.maxResolution} onValueChange={(value) => update("maxResolution", value)} options={(family?.resolutions || []).map((value) => ({ value, label: value }))} />
@@ -101,6 +121,31 @@ export default function VideoModelForm({ model, catalog, onSubmit, onCancel }) {
             <input type="checkbox" checked={form.allowAudio} onChange={(event) => update("allowAudio", event.target.checked)} className="size-4 accent-primary" />
             開放音訊生成
           </label>
+        )}
+        {pricingTiers.length > 0 && (
+          <div className="sm:col-span-2 grid gap-2.5 rounded-lg border border-border/70 bg-muted/30 p-3.5">
+            <div className="flex flex-wrap items-baseline justify-between gap-1">
+              <span className="text-sm font-medium">每秒單價（美元 / 秒）</span>
+              <span className="text-xs text-muted-foreground">留空表示未定價；影片用量報表會依此估算成本</span>
+            </div>
+            <div className={`grid gap-3 ${pricingTiers.length >= 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+              {pricingTiers.map((tier) => (
+                <label key={tier.key} className="grid content-start gap-1 text-xs font-medium text-muted-foreground">
+                  {tier.label}（美元/秒）
+                  <Input
+                    type="number"
+                    min="0"
+                    max="999999.999999"
+                    step="0.000001"
+                    value={form.pricingUsd[tier.key] ?? ""}
+                    onChange={(event) => updateTierPrice(tier.key, event.target.value)}
+                    placeholder="未定價"
+                    className="bg-background tabular-nums"
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
         )}
       </fieldset>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

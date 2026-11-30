@@ -906,7 +906,7 @@ for (const path of ["/api/management", "/api/management/{resource}", "/api/manag
 
 addOperation("/api/management/video-usage", "get", {
   summary: "Report the current tenant's video usage and estimated USD cost (admin only)",
-  description: "Filters use inclusive Taiwan calendar dates. Only successful provider-generated segments contribute to generatedSeconds. Cost uses the current catalog pricePerSecondUsd; unpriced seconds are separate from zero-cost seconds. knownOutputMinutes and narrationCharacters aggregate successful renders.",
+  description: "Filters use inclusive Taiwan calendar dates. Only successful provider-generated segments contribute to generatedSeconds. Cost uses the current catalog tiered pricingUsd matched by audio mode or resolution; unpriced seconds are separate from zero-cost seconds. knownOutputMinutes and narrationCharacters aggregate successful renders.",
   tags: ["Administration"],
   parameters: [
     { name: "userId", in: "query", schema: { type: "string", format: "uuid" } },
@@ -920,6 +920,7 @@ addOperation("/api/management/video-usage", "get", {
         type: "object", properties: {
           userId: { type: "string", format: "uuid" }, displayName: { type: "string" }, email: { type: "string" },
           videoUnlimited: { type: "boolean" }, modelKey: { type: "string" }, mode: { type: "string", enum: ["t2v", "i2v"] },
+          resolution: { type: "string", nullable: true },
           durationSeconds: { type: "integer" }, generateAudio: { type: "boolean" },
           usedElements: { type: "boolean", nullable: true, description: "Null when actual reference usage was not recorded." },
           jobCount: { type: "integer" }, generatedSeconds: { type: "integer" },

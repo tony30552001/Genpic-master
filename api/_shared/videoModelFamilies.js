@@ -22,6 +22,12 @@ const VIDEO_MODEL_FAMILIES = Object.freeze({
     elements: false,
     defaultResolution: "768P",
     estimatedSeconds: 30,
+    pricingDimension: "resolution",
+    pricingTiers: Object.freeze([
+      Object.freeze({ key: "480P", label: "480P" }),
+      Object.freeze({ key: "768P", label: "768P" }),
+      Object.freeze({ key: "1080P", label: "1080P" }),
+    ]),
   }),
   "kling-v3-pro": Object.freeze({
     id: "kling-v3-pro",
@@ -38,6 +44,11 @@ const VIDEO_MODEL_FAMILIES = Object.freeze({
     elements: true,
     defaultResolution: "1080P",
     estimatedSeconds: 310,
+    pricingDimension: "audio",
+    pricingTiers: Object.freeze([
+      Object.freeze({ key: "audio_off", label: "無音訊" }),
+      Object.freeze({ key: "audio_on", label: "含音訊" }),
+    ]),
   }),
 });
 
@@ -149,6 +160,8 @@ const publicVideoFamily = (familyId) => {
     fixedAudio: family.fixedAudio,
     multiShot: family.multiShot,
     estimatedSeconds: family.estimatedSeconds,
+    pricingDimension: family.pricingDimension,
+    pricingTiers: family.pricingTiers,
   };
 };
 
