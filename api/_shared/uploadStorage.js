@@ -9,6 +9,7 @@ const {
 const PURPOSE_LIMITS = Object.freeze({
   document: 50 * 1024 * 1024,
   image: 10 * 1024 * 1024,
+  audio: 20 * 1024 * 1024,
 });
 const UPLOAD_SAS_TTL_MS = 15 * 60 * 1000;
 const COPY_POLL_INTERVAL_MS = 200;
@@ -94,6 +95,11 @@ const getOptionalProperties = async (blobClient) => {
 const getStagedBlobProperties = async ({ uploadId }) => {
   const { containerClient } = getUploadContainerClient();
   return containerClient.getBlockBlobClient(buildStagingBlobName(uploadId)).getProperties();
+};
+
+const readStagedBlobHead = async ({ uploadId, bytes }) => {
+  const { containerClient } = getUploadContainerClient();
+  return containerClient.getBlockBlobClient(buildStagingBlobName(uploadId)).downloadToBuffer(0, bytes);
 };
 
 const assertExpectedProperties = (properties, { expectedSizeBytes, expectedContentType }) => {
@@ -252,5 +258,6 @@ module.exports = {
   issueUploadGrant,
   maxBytesForPurpose,
   promoteUpload,
+  readStagedBlobHead,
   writeReadyBlob,
 };

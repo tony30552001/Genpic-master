@@ -622,3 +622,18 @@ input[type="number"] {
     animation: storyboard-fade 200ms ease both;
   }
 }
+
+/* Audio preview progress ring, timed to the clip in CSS so playback never re-renders per frame.
+   It reports progress rather than decorating, so it also runs under reduced motion. */
+@keyframes audio-preview-progress {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.audio-preview-progress {
+  animation: audio-preview-progress var(--preview-seconds) linear both;
+}

@@ -101,6 +101,11 @@ const downloadGeneratedBlob = async ({ blobName }) => {
   return blobClient.downloadToBuffer();
 };
 
+const generatedBlobExists = async ({ blobName }) => {
+  const containerClient = await getContainerClient(getGeneratedContainerName());
+  return containerClient.getBlockBlobClient(blobName).exists();
+};
+
 const uploadGeneratedStream = async ({ blobName, stream, contentType, contentLength }) => {
   const containerName = process.env.BLOB_CONTAINER_GENERATED || "generated";
   const containerClient = await getContainerClient(containerName);
@@ -139,6 +144,7 @@ module.exports = {
   downloadGeneratedBlob,
   downloadGeneratedImage,
   fetchImageSource,
+  generatedBlobExists,
   getGeneratedBlobDownload,
   signGeneratedBlobUrl,
   uploadGeneratedBlob,

@@ -126,6 +126,50 @@ describe("planSegments", () => {
       ]);
     expect(() => plan(shots([5], { 0: { startFrameUploadId: frame } }), "i2v")).toThrow(/首影格/);
   });
+
+  it("keeps segment requests identical when only post-production settings change", () => {
+    const value = shots([5, 5], { 1: { cut: true } });
+    const segmentRequests = (global) =>
+      planSegments(board(value, global), kling, T2V).map((segment) => segment.storyboard);
+    const before = segmentRequests({});
+    const after = segmentRequests({
+      bgm: { source: "preset", trackId: "calm-ambient", volume: "high" },
+      voice: "zh-TW-YunJheNeural",
+      subtitles: true,
+      transition: "fade",
+    });
+    expect(after).toEqual(before);
+    expect(before[0].global).not.toHaveProperty("bgm");
+    expect(before[0].global.style).toBe("溫暖寫實");
+  });
+});
+
+describe("background music", () => {
+  const uploadId = "66666666-6666-4666-8666-666666666666";
+
+  it("defaults to no music and fills an omitted volume", () => {
+    expect(board([shot()]).global.bgm).toBeNull();
+    expect(board([shot()], { bgm: { source: "preset", trackId: "lofi-focus" } }).global.bgm).toEqual({
+      source: "preset", trackId: "lofi-focus", volume: "medium",
+    });
+    expect(
+      board([shot()], { bgm: { source: "upload", uploadId: uploadId.toUpperCase(), fileName: "主題曲.mp3", volume: "low" } })
+        .global.bgm
+    ).toEqual({ source: "upload", uploadId, fileName: "主題曲.mp3", volume: "low" });
+  });
+
+  it("rejects unknown tracks, volumes, sources and upload ids", () => {
+    expect(() => board([shot()], { bgm: { source: "preset", trackId: "jazz" } })).toThrow(/內建曲目/);
+    expect(() => board([shot()], { bgm: { source: "preset", trackId: "lofi-focus", volume: "max" } })).toThrow(/音量/);
+    expect(() => board([shot()], { bgm: { source: "url", trackId: "lofi-focus" } })).toThrow(/來源/);
+    expect(() => board([shot()], { bgm: { source: "upload", uploadId: "x", fileName: "a.mp3" } })).toThrow(/識別碼/);
+    expect(() => board([shot()], { bgm: { source: "upload", uploadId, fileName: " " } })).toThrow(/檔名/);
+  });
+
+  it("sends a single silent segment with music through the render service", () => {
+    expect(storyboardNeedsRender(board([shot()]), 1)).toBe(false);
+    expect(storyboardNeedsRender(board([shot()], { bgm: { source: "preset", trackId: "warm-chill" } }), 1)).toBe(true);
+  });
 });
 describe("compileStoryboard characters", () => {
   const cast = (overrides = {}) =>

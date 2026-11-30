@@ -200,6 +200,22 @@ describe("useVideoStoryboard", () => {
     expect(result.current.messages.at(-2).text).toBe("請 AI 重寫第 2 幕");
   });
 
+  it("marks the drafted preset track as the AI pick and keeps it through revisions", async () => {
+    const scored = { ...storyboard, global: { ...storyboard.global, bgm: { source: "preset", trackId: "warm-chill", volume: "medium" } } };
+    draftVideoStoryboard.mockResolvedValue(agentResult({ storyboard: scored }));
+    reviseVideoStoryboard.mockResolvedValue(agentResult({ changedShotIds: ["s2"] }));
+    const { result } = renderHook(() => useVideoStoryboard({ modelKey: "kling", hasStartFrame: false }));
+
+    await act(() => result.current.draft({ brief: "品牌故事", durationSeconds: 6 }));
+    expect(result.current.board.recommendedTrackId).toBe("warm-chill");
+
+    await act(() => result.current.revise({ instruction: "更具體", shotIds: ["s2"], label: "請 AI 重寫第 2 幕" }));
+    expect(result.current.board.recommendedTrackId).toBe("warm-chill");
+
+    act(() => result.current.open(scored));
+    expect(result.current.board.recommendedTrackId).toBeNull();
+  });
+
   it("keeps the source video of a reopened board through revisions but not a new draft", async () => {
     reviseVideoStoryboard.mockResolvedValue(agentResult({ changedShotIds: ["s2"] }));
     const { result } = renderHook(() => useVideoStoryboard({ modelKey: "kling", hasStartFrame: false }));

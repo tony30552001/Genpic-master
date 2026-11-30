@@ -49,6 +49,16 @@ class PreparedClip:
     overlays: list[PreparedOverlay] = field(default_factory=list)
 
 
+BGM_VOLUMES = {"low": 0.18, "medium": 0.30, "high": 0.45}
+
+
+@dataclass
+class PreparedBgm:
+    path: Path
+    volume: str = "medium"  # key of BGM_VOLUMES
+    duck_for_narration: bool = True
+
+
 def _run(
     args: list[str],
     timeout: int = config.COMMAND_TIMEOUT,
@@ -262,10 +272,11 @@ def render_timeline(
     transition_duration: float = 0.5,
     burn_subtitles: bool = False,
     subtitle_output: Path | None = None,
+    bgm: PreparedBgm | None = None,
 ) -> dict:
     """Compose clips (videos and/or static images), optional transitions, source
-    audio ducking/muting, narration tracks, on-screen text and ASS subtitles in
-    a single ffmpeg pass."""
+    audio ducking/muting, narration tracks, looped background music that ducks
+    under narration, on-screen text and ASS subtitles in a single ffmpeg pass."""
     if not clips:
         raise MediaError("at least one clip is required")
 
@@ -286,7 +297,7 @@ def render_timeline(
             probed.append({"video": ("image", w, h, "", ""), "audio": None, "width": w, "height": h, "duration": dur})
             durations.append(dur)
 
-    if _can_stream_copy(clips, probed, transition, burn_subtitles):
+    if bgm is None and _can_stream_copy(clips, probed, transition, burn_subtitles):
         _concat_copy([c.path for c in clips], probed, output)
         if not output.exists() or output.stat().st_size == 0:
             raise MediaError("ffmpeg produced no video")
@@ -353,7 +364,7 @@ def render_timeline(
         clips[i].kind == "video" and probed[i]["audio"] is not None and clips[i].source_audio != "mute"
         for i in range(len(clips))
     )
-    has_any_audio = has_source_audio or bool(scheduled_narrations)
+    has_any_audio = has_source_audio or bool(scheduled_narrations) or bgm is not None
 
     inputs: list[str] = []
     filters: list[str] = []
@@ -436,26 +447,68 @@ def render_timeline(
         filters.append(f"[{v_current}]ass={ass_path.name}[vfinal]")
         v_current = "vfinal"
 
-    # Mix narration tracks at exact millisecond delays on top of base audio.
-    if scheduled_narrations:
+    # Mix narration and background music at exact offsets on top of base audio.
+    # Narration is mixed on its own first so the music can duck under it.
+    if scheduled_narrations or bgm is not None:
         mix_inputs: list[str] = []
         if has_source_audio and a_current is not None:
             filters.append(f"[{a_current}]apad=whole_dur={total_duration:.3f}[abased]")
             mix_inputs.append("[abased]")
         elif a_current is not None:
-            # Base audio is pure silence; discard it cleanly via anullsink and mix narrations directly.
+            # Base audio is pure silence; discard it cleanly via anullsink.
             filters.append(f"[{a_current}]anullsink")
-        for n_idx, (n_path, n_start) in enumerate(scheduled_narrations):
-            inputs += ["-i", str(n_path)]
+
+        narration_label: str | None = None
+        if scheduled_narrations:
+            narr_labels: list[str] = []
+            for n_idx, (n_path, n_start) in enumerate(scheduled_narrations):
+                inputs += ["-i", str(n_path)]
+                in_idx = next_input
+                next_input += 1
+                delay_ms = max(0, round(n_start * 1000))
+                delay_part = f",adelay={delay_ms}|{delay_ms}" if delay_ms > 0 else ""
+                filters.append(
+                    f"[{in_idx}:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo{delay_part},"
+                    f"apad=whole_dur={total_duration:.3f}[narr{n_idx}]"
+                )
+                narr_labels.append(f"[narr{n_idx}]")
+            if len(narr_labels) == 1:
+                filters.append(f"{narr_labels[0]}atrim=duration={total_duration:.3f}[narr_mix]")
+            else:
+                filters.append(
+                    f"{''.join(narr_labels)}amix=inputs={len(narr_labels)}:duration=longest:normalize=0,"
+                    f"atrim=duration={total_duration:.3f}[narr_mix]"
+                )
+            narration_label = "narr_mix"
+
+        if bgm is not None:
+            inputs += ["-stream_loop", "-1", "-i", str(bgm.path)]
             in_idx = next_input
             next_input += 1
-            delay_ms = max(0, round(n_start * 1000))
-            delay_part = f",adelay={delay_ms}|{delay_ms}" if delay_ms > 0 else ""
+            fade_in = min(0.6, total_duration / 3)
+            fade_out = min(1.5, total_duration / 2)
             filters.append(
-                f"[{in_idx}:a:0]aresample=48000,aformat=channel_layouts=stereo{delay_part},"
-                f"apad=whole_dur={total_duration:.3f}[narr{n_idx}]"
+                f"[{in_idx}:a:0]aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
+                f"atrim=duration={total_duration:.3f},asetpts=PTS-STARTPTS,volume={BGM_VOLUMES[bgm.volume]},"
+                f"afade=t=in:d={fade_in:.3f},afade=t=out:st={total_duration - fade_out:.3f}:d={fade_out:.3f}[bgm]"
             )
-            mix_inputs.append(f"[narr{n_idx}]")
+            if narration_label and bgm.duck_for_narration:
+                # Parallel compression: 40% dry plus a fully ducked copy, so the
+                # music settles near 40% while anyone speaks, regardless of how
+                # loud the narration is.
+                filters.append(f"[{narration_label}]asplit=2[narr_out][narr_sc]")
+                filters.append("[bgm]asplit=2[bgm_dry][bgm_wet]")
+                filters.append(
+                    "[bgm_wet][narr_sc]sidechaincompress=threshold=0.003:ratio=20:attack=80:release=450[bgm_cut]"
+                )
+                filters.append("[bgm_dry][bgm_cut]amix=inputs=2:weights=0.4 0.6:normalize=0[bgm_ducked]")
+                narration_label = "narr_out"
+                mix_inputs.append("[bgm_ducked]")
+            else:
+                mix_inputs.append("[bgm]")
+        if narration_label:
+            mix_inputs.append(f"[{narration_label}]")
+
         if len(mix_inputs) == 1:
             filters.append(f"{mix_inputs[0]}atrim=duration={total_duration:.3f}[afinal]")
         else:

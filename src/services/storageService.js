@@ -1,6 +1,7 @@
 import { API_BASE_URL } from "../config";
 import { inferDocumentMimeType } from "../lib/documentFormats";
 import { requireImageJobId } from "../lib/imageJob";
+import { inferAudioMimeType } from "../lib/videoStoryboard";
 import { apiDelete, apiGet, apiPost, apiPut } from "./apiClient";
 
 export const listHistory = async () =>
@@ -170,7 +171,9 @@ export const uploadImageUrl = (uploadId) =>
   `${API_BASE_URL}/uploads/${encodeURIComponent(uploadId)}/image`;
 
 export const uploadFile = async (file, purpose) => {
-  const contentType = purpose === "document" ? inferDocumentMimeType(file) : file.type;
+  const contentType = purpose === "document"
+    ? inferDocumentMimeType(file)
+    : purpose === "audio" ? inferAudioMimeType(file) : file.type;
   const grant = await createUpload({
     fileName: file.name,
     contentType,

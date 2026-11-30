@@ -1,4 +1,5 @@
 export {
+  AudioLines,
   BookOpen,
   Brain,
   Clapperboard,
@@ -23,6 +24,7 @@ export {
   Library,
   Lightbulb,
   MessageSquare,
+  Music,
   Mic,
   Monitor,
   Moon,

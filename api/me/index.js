@@ -7,6 +7,7 @@ const { listPublicImageModels } = require("../_shared/imageModels");
 const { listPublicVideoModels } = require("../_shared/videoModels");
 const { getRemainingQuota } = require("../_shared/videoJobs");
 const { ensureVideoSettings } = require("../_shared/videoPolicy");
+const { BGM_TRACKS } = require("../_shared/videoBgm");
 const { query } = require("../_shared/db");
 
 module.exports = async function (context, req) {
@@ -69,6 +70,7 @@ module.exports = async function (context, req) {
         speechEnabled: videoSettings.speechEnabled,
         speechDefaultVoice: videoSettings.speechDefaultVoice,
         speechVoices: videoSettings.speechVoices,
+        bgmTracks: BGM_TRACKS,
       },
     },
     200,

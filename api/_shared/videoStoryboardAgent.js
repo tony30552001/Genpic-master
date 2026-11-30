@@ -30,9 +30,10 @@ const {
   storyboardNeedsRender,
   storyboardWarnings,
 } = require("./videoStoryboard");
+const { BGM_TRACKS, BGM_VOLUMES } = require("./videoBgm");
 
 const SCHEMA = `Storyboard JSON:
-{"title":"<=30 chars","global":{"style":"","lighting":"","constraints":["<=8 items"],"negative":"English negative prompt","subtitles":false,"transition":"${Object.keys(TRANSITIONS).join("|")}","characters":"read-only, see below"},
+{"title":"<=30 chars","global":{"style":"","lighting":"","constraints":["<=8 items"],"negative":"English negative prompt","subtitles":false,"transition":"${Object.keys(TRANSITIONS).join("|")}","bgm":{"source":"preset","trackId":"${BGM_TRACKS.map((track) => track.id).join("|")}","volume":"${BGM_VOLUMES.join("|")}"},"characters":"read-only, see below"},
 "shots":[{"id":"s1","title":"<=30 chars or null","source":"generate","script":null,"scriptOriginal":null,"duration":3,"cut":false,
 "shotSize":"${Object.keys(SHOT_SIZES).join("|")}",
 "angle":"${Object.keys(ANGLES).join("|")}",
@@ -49,6 +50,8 @@ Rules:
 - A static image shot has source="image" with script, shotSize, angle, camera, action and environment all null; only preserve existing source="image" shots during revisions (never invent new source="image" shots without an existing image).
 - characters lists the user's characters and products with reference images. You cannot add, remove or edit them; omit global.characters from your output.
 - Set characterIds on every dynamic shot to the characters that appear in it, or [] when none. Call a character by its name in action text.
+- global.bgm is background music mixed under the whole video. Built-in tracks: ${BGM_TRACKS.map((track) => `${track.id} (${track.mood}; ${track.scenes})`).join(", ")}. Choose the one track that best fits the tone with volume "medium", or null when the user asks for no music. Keep an existing bgm unless asked to change it.
+- A bgm with source="upload" is the user's own music: return it unchanged as {"source":"upload","volume":...}. You cannot create one.
 - Keep each shot to one main action that fits its duration. Describe motion, not a still image.
 - A static camera must not push in or pull out.
 - Write title, action, environment, style, lighting, constraints, narration and onScreenText in the user's language.
@@ -90,7 +93,7 @@ const SCRIPT_OUTPUT = `Return JSON: {"storyboard":{...},"explanation":"short not
 const SCRIPT_RULES = `- duration comes from the scene text (for example 5 秒 or 5-second); otherwise use 5. Never exceed segmentSeconds.max.
 - Set cut=true on a scene whose place or time differs from the previous scene.
 - Only if a scene exceeds ${PROMPT_LIMIT} characters, move repeated consistency notes to global.constraints and prohibitions to global.negative, then condense: put the condensed text in script and the exact source text in scriptOriginal. Keep quoted text and @ references.
-- If the script asks for no music or no sound, say in explanation that native audio should be turned off.
+- If the script asks for no music, set global.bgm to null. If it asks for no sound at all, also say in explanation that native audio should be turned off.
 - A character's imageLabel (for example Image1) means the script's @Image1 shows that character; tag those scenes with its id.
 - shotNotes warn about too many actions for the duration, text the model would misspell, or unusable reference images.`;
 
@@ -158,15 +161,16 @@ const shotAssets = (storyboard) =>
     ])
   );
 
-// Characters and shot images belong to the user: the agent sees neither
-// upload ids nor shot images and cannot change them, so they are restored by
-// id before validating its output.
-const agentStoryboard = (raw, characters, assets = new Map()) => {
+// Characters, shot images and custom music belong to the user: the agent sees
+// no upload ids and cannot change them, so they are restored before validating
+// its output. Music the agent omits stays as it was; a custom track it keeps
+// takes only its volume change.
+const agentStoryboard = (raw, characters, assets = new Map(), previousBgm = null) => {
   const storyboard =
     raw && typeof raw === "object" && raw.global && typeof raw.global === "object"
       ? {
           ...raw,
-          global: { ...raw.global, characters },
+          global: { ...raw.global, characters, bgm: agentBgm(raw.global.bgm, previousBgm) },
           shots: Array.isArray(raw.shots)
             ? raw.shots.map((shot) =>
                 shot && typeof shot === "object" ? { ...shot, ...(assets.get(shot.id) || NO_ASSETS) } : shot
@@ -187,9 +191,22 @@ const agentStoryboard = (raw, characters, assets = new Map()) => {
 const agentCharacters = (characters) =>
   characters.map(({ id, name, description, imageLabel }) => ({ id, name, description, imageLabel }));
 
+const agentBgm = (bgm, previousBgm) => {
+  if (bgm === undefined) return previousBgm;
+  if (bgm?.source !== "upload" || previousBgm?.source !== "upload") return bgm;
+  return { ...previousBgm, volume: bgm.volume ?? previousBgm.volume };
+};
+
 const agentInput = (storyboard) => ({
   ...storyboard,
-  global: { ...storyboard.global, characters: agentCharacters(storyboard.global.characters) },
+  global: {
+    ...storyboard.global,
+    characters: agentCharacters(storyboard.global.characters),
+    bgm:
+      storyboard.global.bgm?.source === "upload"
+        ? { source: "upload", volume: storyboard.global.bgm.volume }
+        : storyboard.global.bgm,
+  },
   shots: storyboard.shots.map(
     ({ references: _references, startFrameUploadId: _startFrameUploadId, uploadId: _uploadId, imageJobId: _imageJobId, ...shot }) =>
       shot
@@ -412,7 +429,7 @@ const revise = async ({ identity, body, model, progress }) => {
     },
     maxOutputTokens: 8000,
   });
-  const after = agentStoryboard(data.storyboard, before.global.characters, shotAssets(before));
+  const after = agentStoryboard(data.storyboard, before.global.characters, shotAssets(before), before.global.bgm);
   const changedShotIds = assertRevisionScope({
     before,
     after,

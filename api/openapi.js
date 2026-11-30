@@ -10,6 +10,7 @@ const {
   PROMPT_LIMIT,
   SHOT_SIZES,
 } = require("./_shared/videoStoryboard");
+const { BGM_TRACKS, BGM_VOLUMES } = require("./_shared/videoBgm");
 
 const jsonObjectSchema = {
   type: "object",
@@ -68,7 +69,7 @@ const uploadCreateRequestSchema = {
     contentType: {
       type: "string",
       description:
-        "Allowlisted media type. Empty or application/octet-stream may be inferred from a supported document filename.",
+        "Allowlisted media type. Empty or application/octet-stream may be inferred from a supported document filename or a .mp3/.wav audio filename. Audio completion also checks the MP3 or WAV file header.",
     },
     sizeBytes: {
       type: "integer",
@@ -77,7 +78,7 @@ const uploadCreateRequestSchema = {
     },
     purpose: {
       type: "string",
-      enum: ["document", "image"],
+      enum: ["document", "image", "audio"],
     },
   },
   oneOf: [
@@ -102,6 +103,18 @@ const uploadCreateRequestSchema = {
           format: "int64",
           minimum: 1,
           maximum: 10485760,
+        },
+      },
+    },
+    {
+      title: "Audio upload",
+      properties: {
+        purpose: { type: "string", enum: ["audio"] },
+        sizeBytes: {
+          type: "integer",
+          format: "int64",
+          minimum: 1,
+          maximum: 20971520,
         },
       },
     },
@@ -405,6 +418,33 @@ addOperation("/api/uploads/{id}/image", "get", {
   tags: ["Storage"],
   parameters: pathParameters("id"),
   successContentType: "image/*",
+  successSchema: { type: "string", format: "binary" },
+});
+
+addOperation("/api/uploads/{id}/audio", "get", {
+  summary: "Download an owned ready audio upload",
+  description: "Returns 404 unless the caller owns a ready upload with purpose audio (MP3 or WAV). Ready uploads are immutable, so the response is privately cacheable.",
+  tags: ["Storage"],
+  parameters: pathParameters("id"),
+  successContentType: "audio/*",
+  successSchema: { type: "string", format: "binary" },
+});
+
+addOperation("/api/video-audio/voices/{voiceId}/preview", "get", {
+  summary: "Play a fixed sample sentence in a narration voice",
+  description: "Synthesizes the sample with the tenant's Azure AI Speech settings on first use and caches it in Blob storage; later requests stream the cached WAV without calling Speech. Returns 404 for a voice outside the catalog and 503 when Speech is unconfigured and no cached sample exists.",
+  tags: ["Video"],
+  parameters: pathParameters("voiceId"),
+  successContentType: "audio/wav",
+  successSchema: { type: "string", format: "binary" },
+});
+
+addOperation("/api/video-audio/bgm/{trackId}", "get", {
+  summary: "Play a bundled background music track",
+  description: `Streams one of the bundled CC0 MP3 tracks (${BGM_TRACKS.map((track) => track.id).join(", ")}). Returns 404 for any other id.`,
+  tags: ["Video"],
+  parameters: pathParameters("trackId"),
+  successContentType: "audio/mpeg",
   successSchema: { type: "string", format: "binary" },
 });
 
@@ -1085,6 +1125,33 @@ paths["/api/me"].get.responses[200] = response("Profile and public image model m
       user: jsonObjectSchema,
       modelPolicy: modelPolicySchema,
       imageModels: { type: "array", items: publicImageModelSchema },
+      videoSettings: {
+        type: "object",
+        properties: {
+          dailyQuotaPerUser: { type: "integer" },
+          remainingQuota: { type: ["integer", "null"], description: "null for unlimited users" },
+          speechEnabled: { type: "boolean" },
+          speechDefaultVoice: { type: "string" },
+          speechVoices: {
+            type: "array",
+            items: { type: "object", properties: { id: { type: "string" }, label: { type: "string" } } },
+          },
+          bgmTracks: {
+            type: "array",
+            description: "Bundled CC0 background music the storyboard global.bgm preset may reference",
+            items: {
+              type: "object",
+              required: ["id", "label", "mood", "scenes"],
+              properties: {
+                id: { type: "string", enum: BGM_TRACKS.map((track) => track.id) },
+                label: { type: "string" },
+                mood: { type: "string" },
+                scenes: { type: "string" },
+              },
+            },
+          },
+        },
+      },
     },
   },
 });
@@ -1216,6 +1283,33 @@ module.exports = {
               transition: { type: "string", enum: ["cut", "fade"] },
               voice: { type: "string", description: "Azure AI Speech zh-TW neural voice name" },
               subtitles: { type: "boolean", description: "Whether to burn ASS subtitles into the rendered MP4" },
+              bgm: {
+                description: "Background music mixed under the whole film (null = none). Narration ducks it automatically.",
+                oneOf: [
+                  { type: "null" },
+                  {
+                    type: "object",
+                    additionalProperties: false,
+                    required: ["source", "trackId", "volume"],
+                    properties: {
+                      source: { const: "preset" },
+                      trackId: { type: "string", enum: BGM_TRACKS.map((track) => track.id) },
+                      volume: { type: "string", enum: BGM_VOLUMES },
+                    },
+                  },
+                  {
+                    type: "object",
+                    additionalProperties: false,
+                    required: ["source", "uploadId", "fileName", "volume"],
+                    properties: {
+                      source: { const: "upload" },
+                      uploadId: { type: "string", format: "uuid", description: "Owned ready upload with purpose audio" },
+                      fileName: { type: "string", maxLength: 255 },
+                      volume: { type: "string", enum: BGM_VOLUMES },
+                    },
+                  },
+                ],
+              },
             },
           },
           shots: {

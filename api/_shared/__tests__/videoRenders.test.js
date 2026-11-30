@@ -4,11 +4,13 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const db = require("../db");
 const videoRenderClient = require("../videoRenderClient");
+const blobStorage = require("../blobStorage");
 
 db.query = vi.fn();
 db.getPool = vi.fn();
 videoRenderClient.renderTimeline = vi.fn();
 videoRenderClient.isConfigured = vi.fn();
+blobStorage.generatedBlobExists = vi.fn();
 
 const { processNextVideoRender } = require("../videoRenders");
 const { requestVideoRender, resolveProjectVideo } = require("../videoProjects");
@@ -127,6 +129,7 @@ describe("video render worker", () => {
           overlays: [],
         },
       ],
+      bgm: null,
       outputBlobName: "videos/projects/p1/r1-3.mp4",
       subtitleBlobName: "videos/projects/p1/r1-3.srt",
     });
@@ -143,6 +146,59 @@ describe("video render worker", () => {
       128,
       12,
     ]);
+  });
+
+  it("mixes a preset background track from the generated container", async () => {
+    claim();
+    const [project] = projectRow.rows;
+    respond([
+      ["FROM video_projects", {
+        rows: [{
+          ...project,
+          storyboard: {
+            ...project.storyboard,
+            global: { ...project.storyboard.global, bgm: { source: "preset", trackId: "warm-chill", volume: "low" } },
+          },
+        }],
+      }],
+      ["FROM video_generation_jobs", succeededSegments],
+    ]);
+    blobStorage.generatedBlobExists.mockResolvedValue(true);
+    videoRenderClient.renderTimeline.mockResolvedValue({ blobName: "out.mp4", sizeBytes: 1, durationSeconds: 20 });
+
+    await processNextVideoRender();
+
+    const { bgm } = videoRenderClient.renderTimeline.mock.calls[0][0];
+    expect(bgm).toEqual({ blobName: expect.stringMatching(/^videos\/bgm-presets\/warm-chill-[0-9a-f]{12}\.mp3$/), volume: "low" });
+  });
+
+  it("fails the render when a custom background track is no longer available", async () => {
+    claim();
+    const [project] = projectRow.rows;
+    const uploadId = "123e4567-e89b-42d3-a456-426614174000";
+    respond([
+      ["FROM video_projects", {
+        rows: [{
+          ...project,
+          storyboard: {
+            ...project.storyboard,
+            global: {
+              ...project.storyboard.global,
+              bgm: { source: "upload", uploadId, fileName: "theme.mp3", volume: "medium" },
+            },
+          },
+        }],
+      }],
+      ["FROM video_generation_jobs", succeededSegments],
+      ["FROM uploads", { rows: [] }],
+    ]);
+
+    await processNextVideoRender();
+
+    expect(videoRenderClient.renderTimeline).not.toHaveBeenCalled();
+    const [sql, values] = lastUpdate();
+    expect(sql).toContain("status = 'failed'");
+    expect(values).toContain("upload_not_found");
   });
 
   it("requeues a retryable failure while attempts remain", async () => {

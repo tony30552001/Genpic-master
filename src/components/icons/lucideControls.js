@@ -30,6 +30,7 @@ export {
   MoreHorizontal,
   MoveHorizontal,
   Paintbrush,
+  Pause,
   Pencil,
   Play,
   Plus,

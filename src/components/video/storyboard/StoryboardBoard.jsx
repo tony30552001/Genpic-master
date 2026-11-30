@@ -12,6 +12,7 @@ import {
   storyboardNeedsRender,
   storyboardSeconds,
 } from "@/lib/videoStoryboard";
+import AudioCard from "./AudioCard";
 import CharacterList from "./CharacterList";
 import GlobalCard from "./GlobalCard";
 import ShotCard from "./ShotCard";
@@ -26,6 +27,7 @@ export default function StoryboardBoard({
   storyboard,
   model,
   speech = null,
+  bgmTracks = [],
   imageHistory = [],
   canGenerate,
   generateBlocker,
@@ -93,13 +95,23 @@ export default function StoryboardBoard({
         )}
         <StoryboardTimeline shots={shots} segments={board.segments} warnedIds={warnedIds} changedIds={board.changedShotIds}
           onJump={jump} onReorder={actions.reorder} busy={busy} />
-        <GlobalCard global={global} speech={speech} hasNarration={hasNarration} onChange={actions.updateGlobal}>
+        <GlobalCard global={global} onChange={actions.updateGlobal}>
           <CharacterList
             characters={global.characters}
             imageLabels={scriptImageLabels(board.storyboard)}
             actions={actions}
           />
         </GlobalCard>
+        <AudioCard
+          global={global}
+          speech={speech}
+          bgmTracks={bgmTracks}
+          recommendedTrackId={board.recommendedTrackId}
+          hasNarration={hasNarration}
+          shots={shots}
+          onChange={actions.updateGlobal}
+          onJump={jump}
+        />
         {shots.map((shot, index) => (
           <React.Fragment key={shot.id}>
             {startsAt.has(shot.id) && <SegmentDivider segment={startsAt.get(shot.id)} />}

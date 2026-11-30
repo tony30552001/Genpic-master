@@ -3,6 +3,8 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const db = require("../db");
+// Assigned before the other modules load so helpers that destructure `query` get the mock.
+db.query = vi.fn();
 const blobStorage = require("../blobStorage");
 const speechTts = require("../speechTts");
 const videoModels = require("../videoModels");
@@ -11,7 +13,6 @@ const videoStoryboard = require("../videoStoryboard");
 const videoModelFamilies = require("../videoModelFamilies");
 const videoRenderClient = require("../videoRenderClient");
 
-db.query = vi.fn();
 blobStorage.uploadGeneratedBlob = vi.fn(async ({ blobName, contentType }) => ({ blobName, contentType }));
 speechTts.synthesizeSpeech = vi.fn();
 videoModels.withVideoModelTransaction = vi.fn();
@@ -223,5 +224,30 @@ describe("createVideoProject reuse", () => {
       contentType: "audio/wav",
       blobName: expect.stringContaining("/narration/s1.wav"),
     }));
+  });
+
+  it("rejects a custom background track the user no longer owns", async () => {
+    videoStoryboard.planSegments.mockReturnValue([]);
+    const client = {
+      query: vi.fn(async (sql) => {
+        if (sql.includes("FROM users")) return { rows: [{ video_enabled: true, video_unlimited: false }] };
+        return { rows: [] };
+      }),
+    };
+    videoModels.withVideoModelTransaction.mockImplementation(async (_tenantId, action) => action(client));
+
+    await expect(createVideoProject({
+      tenantId: "t",
+      userId: "u",
+      modelKey: "kling",
+      storyboard: {
+        global: {
+          bgm: { source: "upload", uploadId: "66666666-6666-4666-8666-666666666666", fileName: "a.mp3", volume: "low" },
+        },
+        shots: [{ id: "s1", source: "image", duration: 6 }],
+      },
+    })).rejects.toMatchObject({ code: "upload_not_found", status: 404 });
+    expect(db.query).toHaveBeenCalledWith(expect.stringContaining("FROM uploads"), expect.any(Array));
+    expect(client.query.mock.calls.some(([sql]) => sql.includes("INSERT INTO video_projects"))).toBe(false);
   });
 });

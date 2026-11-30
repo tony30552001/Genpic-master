@@ -13,6 +13,7 @@ const {
   issueUploadGrant,
   maxBytesForPurpose,
   promoteUpload,
+  readStagedBlobHead,
 } = require("../_shared/uploadStorage");
 const {
   SUPPORTED_MIME_TYPES,
@@ -27,6 +28,10 @@ const ALLOWED_FIELDS = new Set([
   "purpose",
 ]);
 const IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const MP3_MIME_TYPES = new Set(["audio/mpeg", "audio/mp3"]);
+const WAV_MIME_TYPES = new Set(["audio/wav", "audio/x-wav", "audio/wave"]);
+const AUDIO_MIME_BY_EXTENSION = Object.freeze({ mp3: "audio/mpeg", wav: "audio/wav" });
+const AUDIO_HEADER_BYTES = 12;
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -42,10 +47,32 @@ const normalizeContentType = (value) =>
     .trim()
     .toLowerCase();
 
-const isAllowedContentType = (purpose, contentType) =>
-  purpose === "document"
-    ? SUPPORTED_MIME_TYPES.has(contentType)
-    : purpose === "image" && IMAGE_MIME_TYPES.has(contentType);
+const isAudioContentType = (contentType) =>
+  MP3_MIME_TYPES.has(contentType) || WAV_MIME_TYPES.has(contentType);
+
+const isAllowedContentType = (purpose, contentType) => {
+  if (purpose === "document") return SUPPORTED_MIME_TYPES.has(contentType);
+  if (purpose === "image") return IMAGE_MIME_TYPES.has(contentType);
+  return purpose === "audio" && isAudioContentType(contentType);
+};
+
+const inferAudioMimeType = (fileName) => {
+  const extension = fileName.toLowerCase().split(".").pop();
+  return AUDIO_MIME_BY_EXTENSION[extension] || "";
+};
+
+const isMp3Header = (head) =>
+  head.length >= 3 &&
+  ((head[0] === 0x49 && head[1] === 0x44 && head[2] === 0x33) ||
+    (head[0] === 0xff && (head[1] & 0xe0) === 0xe0));
+
+const isWavHeader = (head) =>
+  head.length >= AUDIO_HEADER_BYTES &&
+  head.toString("ascii", 0, 4) === "RIFF" &&
+  head.toString("ascii", 8, 12) === "WAVE";
+
+const audioHeaderMatches = (contentType, head) =>
+  MP3_MIME_TYPES.has(contentType) ? isMp3Header(head) : isWavHeader(head);
 
 const normalizeStoredSizeBytes = (value) => {
   if (typeof value === "number") {
@@ -93,11 +120,12 @@ const parseCreateInput = (body) => {
   }
 
   let contentType = normalizeContentType(body.contentType);
-  if (
-    purpose === "document" &&
-    (!contentType || contentType === "application/octet-stream")
-  ) {
+  const needsInference = !contentType || contentType === "application/octet-stream";
+  if (purpose === "document" && needsInference) {
     contentType = normalizeContentType(inferMimeType(fileName));
+  }
+  if (purpose === "audio" && needsInference) {
+    contentType = inferAudioMimeType(fileName);
   }
   if (!isAllowedContentType(purpose, contentType)) return null;
 
@@ -209,6 +237,25 @@ const handleComplete = async (context, req, identity, uploadId) => {
     return;
   }
 
+  if (upload.purpose === "audio") {
+    let head;
+    try {
+      head = await readStagedBlobHead({ uploadId, bytes: AUDIO_HEADER_BYTES });
+    } catch {
+      context.res = error(
+        "無法驗證或搬移上傳檔案",
+        "upload_promotion_failed",
+        502,
+        req
+      );
+      return;
+    }
+    if (!audioHeaderMatches(normalizedUpload.contentType, head)) {
+      context.res = error("音訊檔案格式無效，僅支援 MP3 或 WAV", "upload_invalid", 422, req);
+      return;
+    }
+  }
+
   try {
     await promoteUpload({
       uploadId,
@@ -258,17 +305,23 @@ const handleComplete = async (context, req, identity, uploadId) => {
   }
 };
 
-const handleImage = async (context, req, identity, uploadId) => {
+const READ_KINDS = Object.freeze({
+  image: { isAllowed: (type) => IMAGE_MIME_TYPES.has(type), failure: "無法讀取上傳圖片" },
+  audio: { isAllowed: isAudioContentType, failure: "無法讀取上傳音訊" },
+});
+
+const handleRead = async (context, req, identity, uploadId, purpose) => {
+  const kind = READ_KINDS[purpose];
   try {
     const upload = await getOwnedUpload({
       uploadId,
       tenantId: identity.tenantId,
       userId: identity.userId,
-      purpose: "image",
+      purpose,
       status: "ready",
     });
     const contentType = normalizeContentType(upload?.content_type);
-    if (!upload || !IMAGE_MIME_TYPES.has(contentType)) {
+    if (!upload || !kind.isAllowed(contentType)) {
       context.res = uploadNotFound(req);
       return;
     }
@@ -284,7 +337,7 @@ const handleImage = async (context, req, identity, uploadId) => {
       body: await downloadUploadBuffer(upload),
     };
   } catch {
-    context.res = error("無法讀取上傳圖片", "upload_read_failed", 502, req);
+    context.res = error(kind.failure, "upload_read_failed", 502, req);
   }
 };
 
@@ -331,11 +384,15 @@ module.exports = async function (context, req) {
   const action = params.action;
 
   if (method === "GET") {
-    if (typeof rawUploadId !== "string" || !UUID_PATTERN.test(rawUploadId) || action !== "image") {
+    if (
+      typeof rawUploadId !== "string" ||
+      !UUID_PATTERN.test(rawUploadId) ||
+      !Object.hasOwn(READ_KINDS, action)
+    ) {
       context.res = uploadNotFound(req);
       return;
     }
-    await handleImage(context, req, owner, rawUploadId.toLowerCase());
+    await handleRead(context, req, owner, rawUploadId.toLowerCase(), action);
     return;
   }
 

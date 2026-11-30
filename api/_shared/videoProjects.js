@@ -7,6 +7,7 @@ const { VideoModelError, getVideoModelFamily, validateVideoOptions } = require("
 const { resolveVideoModel, withVideoModelTransaction } = require("./videoModels");
 const { ensureVideoSettings, resolveSpeechConfig } = require("./videoPolicy");
 const { SpeechTtsError, synthesizeSpeech } = require("./speechTts");
+const { assertOwnedBgm } = require("./videoBgm");
 const {
   applyNarrationDurations,
   normalizeStoryboard,
@@ -333,6 +334,7 @@ const createVideoProject = async ({
     const generated = segments.filter((segment) => !reused[segment.index]);
     if (segments.length && !reused[0]) await assertOwnedSources({ sources, tenantId, userId });
     await assertOwnedImageShots({ storyboard, tenantId, userId });
+    await assertOwnedBgm({ bgm: storyboard.global.bgm, tenantId, userId });
     await assertOwnedStartFrames({ segments: generated, tenantId, userId });
     await assertOwnedElements({ segments: generated, tenantId, userId });
     if (!unlimited && generated.length) {

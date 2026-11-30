@@ -3,6 +3,7 @@ const { getImageJobForUser } = require("./imageJobs");
 const { resolveOwnedImageUpload } = require("./imageUploads");
 const { VideoModelError, getVideoModelFamily } = require("./videoModelFamilies");
 const { VideoRenderError, renderTimeline } = require("./videoRenderClient");
+const { resolveBgmSource } = require("./videoBgm");
 
 const MAX_ATTEMPTS = 3;
 // Longer than one /render call (VIDEO_RENDER_CONCAT_TIMEOUT_MS), so a live
@@ -367,6 +368,11 @@ const buildRenderPlan = async (projectId) => {
   }
 
   const dimensions = OUTPUT_DIMENSIONS[project.aspect_ratio] || OUTPUT_DIMENSIONS["16:9"];
+  const bgm = await resolveBgmSource({
+    bgm: global.bgm,
+    tenantId: project.tenant_id,
+    userId: project.user_id,
+  });
   return {
     width: dimensions.width,
     height: dimensions.height,
@@ -375,6 +381,7 @@ const buildRenderPlan = async (projectId) => {
     transitionDuration: 0.5,
     burnSubtitles: Boolean(global.subtitles),
     clips,
+    bgm,
     hasSubtitles,
     narrationCharacters,
   };
@@ -397,6 +404,7 @@ const processNextVideoRender = async () => {
       transitionDuration: plan.transitionDuration,
       burnSubtitles: plan.burnSubtitles,
       clips: plan.clips,
+      bgm: plan.bgm,
       outputBlobName,
       subtitleBlobName,
     });

@@ -20,6 +20,7 @@ const imageChats = require("./image-chats");
 const imageChatMemory = require("./image-chat-memory");
 const imageJobs = require("./image-jobs");
 const videoJobs = require("./video-jobs");
+const videoAudio = require("./video-audio");
 const videoProjects = require("./video-projects");
 const videoSessions = require("./video-sessions");
 const videoStoryboard = require("./video-storyboard");
@@ -178,6 +179,11 @@ registerRoutes(
 );
 registerRoutes(["/api/video-storyboard"], ["POST", "OPTIONS"], videoStoryboard);
 registerRoutes(["/api/video-storyboard/jobs/:id"], ["GET", "OPTIONS"], videoStoryboard);
+registerRoutes(
+  ["/api/video-audio/voices/:voiceId/preview", "/api/video-audio/bgm/:trackId"],
+  ["GET", "OPTIONS"],
+  videoAudio
+);
 registerRoutes(
   ["/api/video-sessions", "/api/video-sessions/:id"],
   ["GET", "POST", "PUT", "DELETE", "OPTIONS"],

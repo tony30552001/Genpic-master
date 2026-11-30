@@ -15,6 +15,31 @@ export const DEFAULT_SPEECH_VOICES = Object.freeze([
   { id: "zh-TW-HsiaoYuNeural", label: "曉雨（女聲，柔和清晰）" },
 ]);
 
+// Mirrors api/_shared/videoBgm.js and the render service's BGM_VOLUMES (gain relative to narration).
+export const BGM_VOLUMES = Object.freeze([
+  { id: "low", label: "輕柔", level: 0.18 },
+  { id: "medium", label: "適中", level: 0.3 },
+  { id: "high", label: "偏強", level: 0.45 },
+]);
+export const DEFAULT_BGM_VOLUME = "medium";
+export const BGM_DUCK_RATIO = 0.4;
+export const MAX_AUDIO_UPLOAD_BYTES = 20 * 1024 * 1024;
+export const AUDIO_UPLOAD_ACCEPT = ".mp3,.wav,audio/mpeg,audio/wav";
+const AUDIO_MIME_BY_EXTENSION = Object.freeze({ mp3: "audio/mpeg", wav: "audio/wav" });
+
+/** MP3/WAV MIME type from the extension; Windows often reports these files as octet-stream. */
+export const inferAudioMimeType = (file) =>
+  AUDIO_MIME_BY_EXTENSION[(file?.name || "").split(".").pop().toLowerCase()] || "";
+
+export const bgmVolumeLevel = (volume) =>
+  (BGM_VOLUMES.find((item) => item.id === volume) || BGM_VOLUMES[1]).level;
+
+export const bgmLabel = (bgm, tracks = []) => {
+  if (!bgm) return "無配樂";
+  if (bgm.source === "upload") return bgm.fileName;
+  return tracks.find((track) => track.id === bgm.trackId)?.label || bgm.trackId;
+};
+
 export const SHOT_SIZE_LABELS = Object.freeze({
   "extreme-wide": "大遠景",
   wide: "遠景",
@@ -92,10 +117,64 @@ export const estimateNarrationSeconds = (text) => {
 export const storyboardHasNarration = (storyboard) =>
   Boolean(storyboard?.shots?.some((shot) => Boolean((shot.narration || "").trim())));
 
+/** Each shot's place on the film timeline; narration starts with its shot (see api/_shared/videoRenders.js). */
+export const audioTimeline = (shots) => {
+  let start = 0;
+  return shots.map((shot) => {
+    const narration = (shot.narration || "").trim();
+    const speech = narration ? Math.min(shot.duration, estimateNarrationSeconds(narration)) : 0;
+    const entry = { id: shot.id, start, seconds: shot.duration, narration, speech: speech ? [start, start + speech] : null };
+    start += shot.duration;
+    return entry;
+  });
+};
+
+// The render service's sidechain timing (services/video-render-service/app/media.py).
+const DUCK_ATTACK_SECONDS = 0.08;
+const DUCK_RELEASE_SECONDS = 0.45;
+
+/**
+ * Music gain over the film as `[seconds, gain]` breakpoints, where 1 is the
+ * chosen volume: fades at both ends and ducks to BGM_DUCK_RATIO under narration.
+ */
+export const bgmEnvelope = (timeline) => {
+  const total = timeline.reduce((sum, entry) => sum + entry.seconds, 0);
+  if (!total) return [];
+  const fadeIn = Math.min(0.6, total / 3);
+  const fadeOut = Math.min(1.5, total / 2);
+  const ducks = [];
+  timeline.forEach(({ speech }) => {
+    if (!speech) return;
+    const last = ducks.at(-1);
+    if (last && speech[0] <= last[1] + DUCK_RELEASE_SECONDS) last[1] = Math.max(last[1], speech[1]);
+    else ducks.push([...speech]);
+  });
+  const duckAt = (t) => ducks.reduce((gain, [start, end]) => {
+    const attackEnd = start + DUCK_ATTACK_SECONDS;
+    let value = 1;
+    if (t >= start && t < attackEnd) value = 1 - ((t - start) / DUCK_ATTACK_SECONDS) * (1 - BGM_DUCK_RATIO);
+    else if (t >= attackEnd && t <= end) value = BGM_DUCK_RATIO;
+    else if (t > end && t < end + DUCK_RELEASE_SECONDS) {
+      value = BGM_DUCK_RATIO + ((t - end) / DUCK_RELEASE_SECONDS) * (1 - BGM_DUCK_RATIO);
+    }
+    return Math.min(gain, value);
+  }, 1);
+  const fadeAt = (t) => Math.min(1, t / fadeIn, (total - t) / fadeOut);
+  const times = new Set([0, fadeIn, total - fadeOut, total]);
+  ducks.forEach(([start, end]) => {
+    [start, start + DUCK_ATTACK_SECONDS, end, end + DUCK_RELEASE_SECONDS].forEach((t) => times.add(t));
+  });
+  return [...times]
+    .filter((t) => t >= 0 && t <= total)
+    .sort((a, b) => a - b)
+    .map((t) => [t, Math.max(0, fadeAt(t) * duckAt(t))]);
+};
+
 export const storyboardNeedsRender = (storyboard, segmentCount) => {
   if (!storyboard) return false;
   if (typeof segmentCount === "number" && segmentCount !== 1) return true;
   if (storyboard.global?.transition === "fade") return true;
+  if (storyboard.global?.bgm) return true;
   return Boolean(storyboard.shots?.some(
     (shot) => isImageShot(shot) || Boolean((shot.narration || "").trim()) || Boolean(shot.onScreenText?.length)
   ));

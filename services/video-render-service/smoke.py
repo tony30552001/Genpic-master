@@ -4,7 +4,8 @@
    extracted last frame is blue at the source resolution.
 2. Concatenates matching clips by stream copy, and renders a full Phase 4
    timeline (video + static PNG image + crossfade + ducked source audio +
-   narration WAV + onScreenText + ASS subtitles + .srt export).
+   narration WAV + onScreenText + ASS subtitles + .srt export), plus looped
+   background music that ducks under narration at distinct volume presets.
 3. Drives the HTTP routes with blob transfer replaced by local file copies.
 """
 
@@ -181,16 +182,96 @@ def check_timeline(workdir: Path) -> tuple[Path, Path]:
     return slide, narr
 
 
-def check_routes(clip: Path, slide: Path, narr: Path) -> None:
+def make_mp3(path: Path, duration: float, freq: int) -> Path:
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y",
+            "-f", "lavfi", "-i", f"sine=frequency={freq}:sample_rate=44100:duration={duration}",
+            "-ac", "2", "-c:a", "libmp3lame", "-b:a", "128k", str(path),
+        ],
+        check=True,
+    )
+    return path
+
+
+def mean_volume(path: Path, start: float, duration: float, above: int | None = None) -> float:
+    isolate = f"highpass=f={above},highpass=f={above},highpass=f={above}," if above else ""
+    stderr = subprocess.run(
+        [
+            "ffmpeg", "-v", "info", "-ss", str(start), "-t", str(duration), "-i", str(path),
+            "-vn", "-af", f"{isolate}volumedetect", "-f", "null", "-",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stderr
+    line = next(item for item in stderr.splitlines() if "mean_volume:" in item)
+    return float(line.split("mean_volume:")[1].split("dB")[0])
+
+
+def check_bgm(workdir: Path, slide: Path, narr: Path) -> Path:
+    # A 1.5s track under 4s of silent stills must loop, duck under narration
+    # and still be audible after the narration ends.
+    music = make_mp3(workdir / "music.mp3", duration=1.5, freq=3000)
+    output = workdir / "bgm.mp4"
+    result = media.render_timeline(
+        clips=[
+            media.PreparedClip(
+                kind="image",
+                path=slide,
+                duration=2.0,
+                narrations=[media.PreparedNarration(path=narr, offset=0.0)],
+            ),
+            media.PreparedClip(kind="image", path=slide, duration=2.0),
+        ],
+        output=output,
+        width=320,
+        height=180,
+        fps=24,
+        bgm=media.PreparedBgm(path=music, volume="medium"),
+    )
+    assert not result["copied"], result
+    assert 3.8 <= result["durationSeconds"] <= 4.2, result
+    looped = mean_volume(output, 2.6, 0.6)
+    assert looped > -45, f"background music did not loop: {looped} dB"
+    # The 3 kHz music under the 520 Hz narration should sit near 40% (-8 dB).
+    ducked = mean_volume(output, 0.6, 0.5, above=2000)
+    released = mean_volume(output, 1.85, 0.6, above=2000)
+    assert 5 <= released - ducked <= 11, f"music did not duck under narration: {ducked} vs {released} dB"
+
+    quiet = workdir / "bgm-low.mp4"
+    media.render_timeline(
+        clips=[media.PreparedClip(kind="image", path=slide, duration=2.0)],
+        output=quiet,
+        width=320,
+        height=180,
+        fps=24,
+        bgm=media.PreparedBgm(path=music, volume="low"),
+    )
+    loud = workdir / "bgm-high.mp4"
+    media.render_timeline(
+        clips=[media.PreparedClip(kind="image", path=slide, duration=2.0)],
+        output=loud,
+        width=320,
+        height=180,
+        fps=24,
+        bgm=media.PreparedBgm(path=music, volume="high"),
+    )
+    assert mean_volume(loud, 0.7, 0.5) > mean_volume(quiet, 0.7, 0.5) + 3, "volume presets are not distinct"
+    return music
+
+
+def check_routes(clip: Path, slide: Path, narr: Path, music: Path) -> None:
     uploaded: dict[str, bytes] = {}
     video_url = "https://demo.blob.core.windows.net/generated/a.mp4?sig=x"
     slide_url = "https://demo.blob.core.windows.net/generated/slide.png?sig=s"
     narr_url = "https://demo.blob.core.windows.net/generated/narr.wav?sig=n"
+    music_url = "https://demo.blob.core.windows.net/generated/music.mp3?sig=m"
     frame_url = "https://demo.blob.core.windows.net/generated/a.png?sig=y"
     output_url = "https://demo.blob.core.windows.net/generated/render.mp4?sig=z"
     subtitle_url = "https://demo.blob.core.windows.net/generated/subtitles.srt?sig=sub"
 
-    files = {video_url: clip, slide_url: slide, narr_url: narr}
+    files = {video_url: clip, slide_url: slide, narr_url: narr, music_url: music}
     blob.download = lambda url, target: shutil.copyfile(files[url], target)
 
     def fake_upload(url: str, source: Path, content_type: str) -> int:
@@ -251,6 +332,7 @@ def check_routes(clip: Path, slide: Path, narr: Path) -> None:
                     "overlays": [{"start": 0.0, "end": 2.0, "lines": ["重點整理"]}],
                 },
             ],
+            "bgm": {"url": music_url, "volume": "low"},
             "outputUrl": output_url,
             "subtitleUrl": subtitle_url,
         },
@@ -270,7 +352,8 @@ def main_smoke() -> int:
     try:
         clip = check_last_frame(workdir)
         slide, narr = check_timeline(workdir)
-        check_routes(clip, slide, narr)
+        music = check_bgm(workdir, slide, narr)
+        check_routes(clip, slide, narr, music)
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
     print("video-render smoke test passed")

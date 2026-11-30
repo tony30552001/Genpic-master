@@ -18,6 +18,7 @@ uploads.markUploadReady = vi.fn();
 uploadStorage.issueUploadGrant = vi.fn();
 uploadStorage.promoteUpload = vi.fn();
 uploadStorage.downloadUploadBuffer = vi.fn();
+uploadStorage.readStagedBlobHead = vi.fn();
 
 const handler = require("../index");
 
@@ -501,11 +502,86 @@ describe("upload API", () => {
     expect(uploadStorage.downloadUploadBuffer).not.toHaveBeenCalled();
   });
 
-  it("rejects GET for anything but the image action", async () => {
+  it("rejects GET for anything but the image or audio action", async () => {
     const response = await invoke({ method: "GET", params: { id: UPLOAD_ID, action: "complete" } });
 
     expect(response.status).toBe(404);
     expect(uploads.getOwnedUpload).not.toHaveBeenCalled();
+  });
+
+  it("serves an owned ready audio upload", async () => {
+    const ready = pendingUpload({ purpose: "audio", content_type: "audio/mpeg", status: "ready", blob_name: `ready/${UPLOAD_ID}` });
+    uploads.getOwnedUpload.mockResolvedValueOnce(ready);
+    uploadStorage.downloadUploadBuffer.mockResolvedValueOnce(Buffer.from("mp3"));
+
+    const response = await invoke({ method: "GET", params: { id: UPLOAD_ID, action: "audio" } });
+
+    expect(response.status).toBe(200);
+    expect(response.headers["Content-Type"]).toBe("audio/mpeg");
+    expect(uploads.getOwnedUpload).toHaveBeenCalledWith({
+      uploadId: UPLOAD_ID, tenantId: owner.tenantId, userId: owner.userId, purpose: "audio", status: "ready",
+    });
+  });
+});
+
+describe("audio uploads", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    auth.requireAuth.mockResolvedValue({ user: authUser });
+    identity.resolveIdentity.mockResolvedValue(owner);
+    rateLimit.rateLimit.mockReturnValue({ limited: false });
+    uploads.createPendingUpload.mockImplementation(async (input) => pendingUpload({ purpose: input.purpose, content_type: input.contentType }));
+    uploadStorage.issueUploadGrant.mockReturnValue({ blobUrl: "https://x", sasToken: "s", expiresAt: "e", blobName: "b" });
+    uploadStorage.promoteUpload.mockResolvedValue({ alreadyReady: false, blobName: `ready/${UPLOAD_ID}` });
+    uploads.markUploadReady.mockResolvedValue(pendingUpload({ status: "ready" }));
+  });
+
+  it.each([
+    ["song.MP3", "application/octet-stream", "audio/mpeg"],
+    ["voice.wav", "", "audio/wav"],
+    ["song.mp3", "audio/mp3", "audio/mp3"],
+  ])("accepts %s declared as %j", async (fileName, contentType, stored) => {
+    const response = await invoke({ body: { fileName, contentType, sizeBytes: 1000, purpose: "audio" } });
+
+    expect(response.status).toBe(201);
+    expect(uploads.createPendingUpload).toHaveBeenCalledWith(expect.objectContaining({ contentType: stored }));
+  });
+
+  it.each([
+    ["clip.ogg", "application/octet-stream", 1000],
+    ["song.mp3", "audio/mpeg", 20 * 1024 * 1024 + 1],
+  ])("rejects %s", async (fileName, contentType, sizeBytes) => {
+    const response = await invoke({ body: { fileName, contentType, sizeBytes, purpose: "audio" } });
+
+    expect(response.status).toBe(400);
+  });
+
+  const audioPending = (contentType) =>
+    pendingUpload({ purpose: "audio", content_type: contentType, original_file_name: "a", expires_at: new Date(Date.now() + 60_000).toISOString() });
+
+  it.each([
+    ["audio/mpeg", Buffer.from("ID3\u0004\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000", "latin1")],
+    ["audio/mpeg", Buffer.from([0xff, 0xfb, 0x90, 0x64, 0, 0, 0, 0, 0, 0, 0, 0])],
+    ["audio/wav", Buffer.from("RIFF\u0000\u0000\u0000\u0000WAVE", "latin1")],
+  ])("promotes %s with a matching file header", async (contentType, head) => {
+    uploads.getOwnedUpload.mockResolvedValueOnce(audioPending(contentType));
+    uploadStorage.readStagedBlobHead.mockResolvedValueOnce(head);
+
+    const response = await invoke({ params: { id: UPLOAD_ID, action: "complete" } });
+
+    expect(response.status).toBe(200);
+    expect(uploadStorage.promoteUpload).toHaveBeenCalled();
+  });
+
+  it("rejects audio whose header does not match its declared type", async () => {
+    uploads.getOwnedUpload.mockResolvedValueOnce(audioPending("audio/wav"));
+    uploadStorage.readStagedBlobHead.mockResolvedValueOnce(Buffer.from("ID3\u0004\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000", "latin1"));
+
+    const response = await invoke({ params: { id: UPLOAD_ID, action: "complete" } });
+
+    expect(response.status).toBe(422);
+    expect(response.body.error.code).toBe("upload_invalid");
+    expect(uploadStorage.promoteUpload).not.toHaveBeenCalled();
   });
 });
 

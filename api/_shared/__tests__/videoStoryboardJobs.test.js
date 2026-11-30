@@ -174,6 +174,38 @@ describe("storyboard agent jobs", () => {
     expect(res.body.segments[0].mode).toBe("i2v");
   });
 
+  it("hides a custom music upload from the agent and keeps it on revise", async () => {
+    const custom = { source: "upload", uploadId: FRAME, fileName: "品牌主題曲.mp3", volume: "medium" };
+    const before = { ...storyboard([shot(), shot({ id: "s2" })]), global: { ...storyboard([]).global, bgm: custom } };
+    const reply = (bgm) => ({
+      storyboard: { ...storyboard([shot(), shot({ id: "s2" })]), global: { ...storyboard([]).global, bgm } },
+      changedShotIds: [],
+    });
+
+    llmRuntime.generateJson.mockResolvedValue(reply({ source: "upload", volume: "low" }));
+    let res = await invoke({ action: "revise", storyboard: before, instruction: "音樂小聲一點" });
+    expect(llmRuntime.generateJson.mock.calls[0][0].userMessage).not.toContain(FRAME);
+    expect(res.body.storyboard.global.bgm).toEqual({ ...custom, volume: "low" });
+
+    llmRuntime.generateJson.mockResolvedValue(reply(undefined));
+    res = await invoke({ action: "revise", storyboard: before, instruction: "第 1 幕改慢一點" });
+    expect(res.body.storyboard.global.bgm).toEqual(custom);
+
+    llmRuntime.generateJson.mockResolvedValue(reply(null));
+    res = await invoke({ action: "revise", storyboard: before, instruction: "不要音樂" });
+    expect(res.body.storyboard.global.bgm).toBeNull();
+  });
+
+  it("fails when the agent invents a custom music upload", async () => {
+    llmRuntime.generateJson.mockResolvedValue({
+      storyboard: { ...storyboard([shot()]), global: { ...storyboard([]).global, bgm: { source: "upload", volume: "low" } } },
+      explanation: "",
+      questions: [],
+    });
+    const res = await invoke({ action: "draft", brief: "咖啡廳開店", durationSeconds: 5 });
+    expect(res.error.code).toBe("storyboard_agent_failed");
+  });
+
   it("returns a drafted storyboard with its segment requests and warnings", async () => {
     llmRuntime.generateJson.mockResolvedValue({
       storyboard: storyboard([shot(), shot({ id: "s2", camera: "static", action: "鏡頭推近「早安」招牌" })]),

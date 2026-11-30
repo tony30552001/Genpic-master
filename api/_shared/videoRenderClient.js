@@ -108,8 +108,9 @@ const extractLastFrame = async ({ videoBlobName, frameBlobName }) => {
 
 /**
  * Composes video clips, static image slides, transitions, narration tracks,
- * on-screen text and optional ASS subtitles into `outputBlobName` (MP4), plus
- * an optional UTF-8 `.srt` file at `subtitleBlobName`.
+ * on-screen text, optional looped background music (ducked under narration)
+ * and optional ASS subtitles into `outputBlobName` (MP4), plus an optional
+ * UTF-8 `.srt` file at `subtitleBlobName`. `bgm` is `{ upload | blobName, volume }`.
  */
 const renderTimeline = async ({
   width = 1920,
@@ -119,6 +120,7 @@ const renderTimeline = async ({
   transitionDuration = 0.5,
   burnSubtitles = false,
   clips,
+  bgm = null,
   outputBlobName,
   subtitleBlobName = null,
 }) => {
@@ -141,6 +143,7 @@ const renderTimeline = async ({
       })),
       overlays: clip.overlays || [],
     })),
+    ...(bgm ? { bgm: { url: readClipUrl(bgm), volume: bgm.volume, duckForNarration: true } } : {}),
     outputUrl: writeGeneratedUrl(outputBlobName),
     ...(subtitleBlobName ? { subtitleUrl: writeGeneratedUrl(subtitleBlobName) } : {}),
   };

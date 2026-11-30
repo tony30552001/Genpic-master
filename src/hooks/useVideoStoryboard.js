@@ -225,6 +225,10 @@ export default function useVideoStoryboard({ modelKey, hasStartFrame, initial = 
       changedShotIds: extra.changedShotIds || [],
       reopened: extra.keepNotes ? Boolean(current?.reopened) : false,
       baseProjectId: extra.keepNotes ? current?.baseProjectId || null : null,
+      // The agent's own track choice from drafting; revisions keep the original pick.
+      recommendedTrackId: extra.keepNotes
+        ? current?.recommendedTrackId ?? null
+        : result.storyboard.global.bgm?.source === "preset" ? result.storyboard.global.bgm.trackId : null,
     }));
     addMessage({
       role: "assistant",
@@ -412,6 +416,7 @@ export default function useVideoStoryboard({ modelKey, hasStartFrame, initial = 
       changedShotIds: [],
       reopened,
       baseProjectId,
+      recommendedTrackId: null,
     }));
     scheduleInspect(storyboard);
   }, [resetFrame, scheduleInspect]);

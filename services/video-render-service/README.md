@@ -26,21 +26,32 @@ It returns `{ contentType, width, height, sizeBytes }`. Both URLs must be https
 Azure Blob SAS URLs. Status codes: `400` invalid URL, `401` wrong key, `422`
 ffmpeg could not read the video, `502` blob download or upload failed.
 
-`POST /render` body:
+`POST /render` body (`app/main.py` `RenderRequest` is the full schema):
 
 ```json
-{ "segmentUrls": ["<read SAS>", "<read SAS>"],
-  "outputUrl": "<create/write SAS>" }
+{ "width": 1920, "height": 1080, "fps": 24,
+  "transition": "cut|fade", "transitionDuration": 0.5, "burnSubtitles": false,
+  "clips": [
+    { "kind": "video|image", "url": "<read SAS>", "duration": 5,
+      "sourceAudio": "keep|duck|mute",
+      "narrations": [{ "url": "<read SAS>", "offset": 0, "cues": [{ "start": 0, "end": 1.2, "text": "..." }] }],
+      "overlays": [{ "start": 0, "end": 2, "lines": ["..."] }] }
+  ],
+  "bgm": { "url": "<read SAS>", "volume": "low|medium|high", "duckForNarration": true },
+  "outputUrl": "<create/write SAS>",
+  "subtitleUrl": "<create/write SAS, optional>" }
 ```
 
-It takes 2–40 segments and returns
-`{ contentType, sizeBytes, width, height, durationSeconds, copied }`. Segments
-that share codec (H.264, AAC or no audio), size, pixel format and frame rate are
-stream-copied (`copied: true`). Otherwise every segment is re-encoded to the
-first segment's size and frame rate: other sizes are letterboxed, and silent
-segments get a silent track when any segment has sound. The output is H.264 +
-AAC with `+faststart`. Status codes match `/last-frame`; `422` also covers an
-invalid segment count.
+It returns
+`{ contentType, sizeBytes, subtitleSizeBytes, width, height, durationSeconds, copied }`.
+Video clips that share codec (H.264, AAC or no audio), size, pixel format and
+frame rate, with no narration, overlays, transitions, subtitles or music, are
+stream-copied (`copied: true`). Otherwise every clip is re-encoded in one ffmpeg
+pass: other sizes are letterboxed, image clips last `duration` seconds, and
+silent clips get a silent track when any audio exists. `bgm` loops to the video
+length at 0.18 / 0.30 / 0.45 gain with a short fade in and out; while narration
+plays it settles near 40% of that level. The output is H.264 + AAC with
+`+faststart`. Status codes match `/last-frame`.
 
 Container Apps closes a request after 240 seconds, so ffmpeg for `/render` is
 bounded by `VIDEO_RENDER_RENDER_TIMEOUT`.
@@ -81,6 +92,8 @@ $env:VIDEO_RENDER_SERVICE_KEY = "dev-secret"
 ```
 
 `smoke.py` also runs during `docker build`. It encodes a red-then-blue clip,
-asserts the extracted last frame is blue at the source size, checks both concat
-paths (stream copy, and re-encoding a clip with another size, frame rate and no
-sound), and drives the HTTP routes with blob transfer replaced by local copies.
+asserts the extracted last frame is blue at the source size, checks stream copy
+and a full re-encoded timeline (image clip, crossfade, narration, overlays,
+subtitles), verifies background music loops, ducks under narration and honors
+its volume presets, and drives the HTTP routes with blob transfer replaced by
+local copies.

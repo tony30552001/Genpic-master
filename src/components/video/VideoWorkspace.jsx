@@ -852,6 +852,7 @@ export default function VideoWorkspace({
           voices: settings.speechVoices,
         }
       : null,
+    bgmTracks: settings?.bgmTracks || [],
     imageHistory,
     canGenerate,
     generateBlocker,

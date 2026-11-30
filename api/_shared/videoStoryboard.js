@@ -1,5 +1,6 @@
 const { VideoModelError, getVideoModelFamily } = require("./videoModelFamilies");
 const { DEFAULT_SPEECH_VOICE, countNarrationCharacters, isValidSpeechVoice } = require("./speechTts");
+const { BGM_VOLUMES, DEFAULT_BGM_VOLUME, isValidBgmTrack } = require("./videoBgm");
 
 const MAX_SHOTS = 30;
 const MAX_SEGMENT_SHOTS = 6;
@@ -275,6 +276,27 @@ const normalizeShot = (raw, index, characterIds, previousShot = null) => {
   return shot;
 };
 
+const normalizeBgm = (raw) => {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "object" || Array.isArray(raw)) fail("背景配樂格式無效");
+  const volume = hasValue(raw.volume) ? raw.volume : DEFAULT_BGM_VOLUME;
+  if (!BGM_VOLUMES.includes(volume)) fail("背景配樂音量不是可用的選項");
+  if (raw.source === "preset") {
+    if (!isValidBgmTrack(raw.trackId)) fail("背景配樂不是可用的內建曲目");
+    return { source: "preset", trackId: raw.trackId, volume };
+  }
+  if (raw.source === "upload") {
+    if (typeof raw.uploadId !== "string" || !UPLOAD_ID.test(raw.uploadId)) fail("自訂配樂的檔案識別碼無效");
+    return {
+      source: "upload",
+      uploadId: raw.uploadId.toLowerCase(),
+      fileName: requiredText(raw.fileName, "自訂配樂的檔名", 255),
+      volume,
+    };
+  }
+  return fail("背景配樂來源不是可用的選項");
+};
+
 const normalizeStoryboard = (raw) => {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) fail("分鏡格式無效");
   const global = raw.global;
@@ -317,6 +339,7 @@ const normalizeStoryboard = (raw) => {
       subtitles: Boolean(global.subtitles),
       voice,
       transition,
+      bgm: normalizeBgm(global.bgm),
       characters,
     },
     shots,
@@ -333,6 +356,15 @@ const durationRange = (model) => {
     max: Math.min(family.maxDuration, model.maxDurationSeconds),
   };
 };
+
+/**
+ * The global settings a video model sees. Narration voice, subtitles,
+ * transitions and music are applied by the render service afterwards, so they
+ * are left out of segment storyboards; changing them alone keeps every segment
+ * reusable.
+ */
+const generationGlobal = ({ voice: _voice, subtitles: _subtitles, transition: _transition, bgm: _bgm, ...global }) =>
+  global;
 
 /**
  * Splits a storyboard into model-sized dynamic segments. Static image shots
@@ -398,7 +430,11 @@ const planSegments = (storyboard, model, { mode }) => {
     const usesWorkspaceStartFrame = group.start === 0 && mode === "i2v";
     const segmentMode =
       group.chained || startFrameUploadId || usesWorkspaceStartFrame ? "i2v" : "t2v";
-    const segmentStoryboard = { title: storyboard.title, global: storyboard.global, shots: group.shots };
+    const segmentStoryboard = {
+      title: storyboard.title,
+      global: generationGlobal(storyboard.global),
+      shots: group.shots,
+    };
     return {
       index,
       startShotIndex: group.start,
@@ -416,6 +452,7 @@ const planSegments = (storyboard, model, { mode }) => {
 
 const storyboardNeedsRender = (storyboard, segmentCount) => {
   if (segmentCount !== 1) return true;
+  if (storyboard.global.bgm) return true;
   if (storyboard.global.transition === "fade" && storyboard.shots.length > 1) return true;
   return storyboard.shots.some(
     (shot) =>

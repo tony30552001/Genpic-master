@@ -19,6 +19,7 @@ import {
   storyboardNeedsRender,
   storyboardSeconds,
 } from "@/lib/videoStoryboard";
+import AudioCard from "./AudioCard";
 import CharacterList from "./CharacterList";
 import { cn } from "@/lib/utils";
 import GlobalCard from "./GlobalCard";
@@ -39,7 +40,7 @@ const rubberband = (overshoot, dimension, constant = 0.55) =>
   (overshoot * dimension * constant) / (dimension + constant * Math.abs(overshoot));
 
 /** Phone storyboard: a draggable sheet (half / full), dismissed by flicking down past half. */
-export default function StoryboardSheet({ storyboard, model, speech = null, imageHistory = [], canGenerate, generateBlocker, onGenerate, onClose }) {
+export default function StoryboardSheet({ storyboard, model, speech = null, bgmTracks = [], imageHistory = [], canGenerate, generateBlocker, onGenerate, onClose }) {
   const titleId = useId();
   const closeButtonRef = useRef(null);
   const sheetRef = useRef(null);
@@ -180,8 +181,6 @@ export default function StoryboardSheet({ storyboard, model, speech = null, imag
                 )}
                 <GlobalCard
                   global={board.storyboard.global}
-                  speech={speech}
-                  hasNarration={storyboardHasNarration(board.storyboard)}
                   onChange={actions.updateGlobal}
                   defaultOpen={false}
                 >
@@ -191,6 +190,17 @@ export default function StoryboardSheet({ storyboard, model, speech = null, imag
                     actions={actions}
                   />
                 </GlobalCard>
+                <AudioCard
+                  global={board.storyboard.global}
+                  speech={speech}
+                  bgmTracks={bgmTracks}
+                  recommendedTrackId={board.recommendedTrackId}
+                  hasNarration={storyboardHasNarration(board.storyboard)}
+                  shots={board.storyboard.shots}
+                  onChange={actions.updateGlobal}
+                  onJump={setEditingId}
+                  defaultOpen={false}
+                />
                 {board.storyboard.shots.map((shot, index) => (
                   <React.Fragment key={shot.id}>
                   {startsAt.has(shot.id) && <SegmentDivider segment={startsAt.get(shot.id)} />}

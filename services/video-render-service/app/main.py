@@ -89,6 +89,12 @@ class TimelineClip(BaseModel):
         return self
 
 
+class BackgroundMusic(BaseModel):
+    url: str = Field(min_length=1, max_length=4096)
+    volume: Literal["low", "medium", "high"] = "medium"
+    duckForNarration: bool = True
+
+
 class RenderRequest(BaseModel):
     width: int = Field(default=1920, ge=160, le=3840)
     height: int = Field(default=1080, ge=160, le=3840)
@@ -97,6 +103,7 @@ class RenderRequest(BaseModel):
     transitionDuration: float = Field(default=0.5, gt=0, le=2.0)
     burnSubtitles: bool = False
     clips: list[TimelineClip] = Field(min_length=1, max_length=config.MAX_RENDER_CLIPS)
+    bgm: BackgroundMusic | None = None
     outputUrl: str = Field(min_length=1, max_length=4096)
     subtitleUrl: str | None = Field(default=None, min_length=1, max_length=4096)
 
@@ -160,6 +167,8 @@ def render(payload: RenderRequest, _: Authenticated) -> dict:
     urls = [payload.outputUrl]
     if payload.subtitleUrl:
         urls.append(payload.subtitleUrl)
+    if payload.bgm:
+        urls.append(payload.bgm.url)
     for clip in payload.clips:
         urls.append(clip.url)
         for narration in clip.narrations:
@@ -203,6 +212,16 @@ def render(payload: RenderRequest, _: Authenticated) -> dict:
                 )
             )
 
+        bgm: media.PreparedBgm | None = None
+        if payload.bgm:
+            bgm_path = workdir / "bgm.audio"
+            blob.download(payload.bgm.url, bgm_path)
+            bgm = media.PreparedBgm(
+                path=bgm_path,
+                volume=payload.bgm.volume,
+                duck_for_narration=payload.bgm.duckForNarration,
+            )
+
         output = workdir / "render.mp4"
         subtitle_output = workdir / "subtitles.srt" if payload.subtitleUrl else None
         result = media.render_timeline(
@@ -215,6 +234,7 @@ def render(payload: RenderRequest, _: Authenticated) -> dict:
             transition_duration=payload.transitionDuration,
             burn_subtitles=payload.burnSubtitles,
             subtitle_output=subtitle_output,
+            bgm=bgm,
         )
         size = blob.upload(payload.outputUrl, output, "video/mp4")
         subtitle_size: int | None = None
