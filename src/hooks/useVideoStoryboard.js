@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   draftVideoStoryboard,
   generateImage,
@@ -8,7 +8,7 @@ import {
   waitForImageJob,
   waitForStoryboardJob,
 } from "../services/aiService";
-import { uploadFile } from "../services/storageService";
+import { uploadFile, uploadImageUrl } from "../services/storageService";
 import { imageUrlToFile, readFileAsDataUrl } from "../lib/imageFile";
 import { requireCompletedImageJob } from "../lib/imageJob";
 import { MAX_DOCUMENT_FILE_SIZE, getDocumentExtension } from "../lib/documentFormats";
@@ -26,6 +26,19 @@ const INSPECT_DELAY_MS = 400;
 const makeId = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
 
 const boardCharacters = (board) => board?.storyboard.global.characters || [];
+
+// Every image upload the storyboard points at, so a reopened board can load
+// thumbnails for images that have no in-memory preview.
+const storyboardUploadIds = (storyboard) => {
+  if (!storyboard) return [];
+  const ids = (storyboard.global?.characters || []).flatMap((character) => character.uploadIds || []);
+  for (const shot of storyboard.shots || []) {
+    if (shot.uploadId) ids.push(shot.uploadId);
+    if (shot.startFrameUploadId) ids.push(shot.startFrameUploadId);
+    for (const reference of shot.references || []) if (reference.uploadId) ids.push(reference.uploadId);
+  }
+  return ids;
+};
 
 const missingAngle = (characters) => {
   const character = characters.find((item) => item.uploadIds.length < MIN_CHARACTER_IMAGES);
@@ -46,8 +59,8 @@ const summarize = (storyboard, warnings) => ({
  * fromScript), local edits, and the server-side inspection that returns
  * warnings and the per-segment payload preview for every edit. Character images
  * are uploaded here; `previews` maps their upload ids, and those of images
- * imported from a script document, to thumbnails (a reopened storyboard has
- * none, so the UI falls back to labels). `progress` is the running agent job's
+ * imported from a script document, to thumbnails; images without one (e.g. a
+ * reopened storyboard) load from their owned upload. `progress` is the running agent job's
  * latest snapshot (steps, reasoning summary, finished shots); its reasoning is
  * kept on the storyboard message it produced. `pendingJob` is the running
  * agent job; a session restored with `initial.pendingAgent` waits for it again.
@@ -468,6 +481,13 @@ export default function useVideoStoryboard({ modelKey, hasStartFrame, initial = 
     ? { status: "loading", error: "", config }
     : inspection;
 
+  const storyboard = board?.storyboard;
+  const boardPreviews = useMemo(() => {
+    const missing = storyboardUploadIds(storyboard).filter((id) => !previews[id]);
+    if (!missing.length) return previews;
+    return { ...previews, ...Object.fromEntries(missing.map((id) => [id, uploadImageUrl(id)])) };
+  }, [storyboard, previews]);
+
   return {
     board,
     messages,
@@ -476,7 +496,7 @@ export default function useVideoStoryboard({ modelKey, hasStartFrame, initial = 
     progress,
     inspection: currentInspection,
     hasStartFrame,
-    previews,
+    previews: boardPreviews,
     frame,
     generateFrame,
     uploadImage,

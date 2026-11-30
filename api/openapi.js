@@ -399,6 +399,15 @@ addOperation("/api/image-jobs/{id}/image", "get", {
   successSchema: { type: "string", format: "binary" },
 });
 
+addOperation("/api/uploads/{id}/image", "get", {
+  summary: "Download an owned ready image upload",
+  description: "Returns 404 unless the caller owns a ready upload with purpose image. Ready uploads are immutable, so the response is privately cacheable.",
+  tags: ["Storage"],
+  parameters: pathParameters("id"),
+  successContentType: "image/*",
+  successSchema: { type: "string", format: "binary" },
+});
+
 addOperation("/api/video-projects", "post", {
   summary: "Queue a storyboard as a video project",
   description: `Uses an allowed tenant video model and enforces the user's daily quota unless the user is unlimited. The storyboard (at most ${MAX_PROJECT_SECONDS} seconds) is split into segments that fit one model request; a segment closes at a shot with cut=true, at the model's per-request length, or after ${MAX_SEGMENT_SHOTS} shots. Each segment is one video job; each generated one counts against the quota. A segment that continues the same scene starts from the previous segment's last frame (image-to-video); a segment after a cut is text-to-video. An end frame requires a single segment. Image sources must be owned by the caller. With baseProjectId (an owned project the storyboard was edited from), every segment whose request is unchanged from a succeeded segment of that project — and, when chained, whose previous segment is also reused — is copied as succeeded with reused=true and reusedFromJobId set to the copied job, and does not count against the quota; only the other segments are generated. Each returned segment lists the storyboard shotIds it covers.`,

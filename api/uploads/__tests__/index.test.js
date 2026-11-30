@@ -17,6 +17,7 @@ uploads.getOwnedUpload = vi.fn();
 uploads.markUploadReady = vi.fn();
 uploadStorage.issueUploadGrant = vi.fn();
 uploadStorage.promoteUpload = vi.fn();
+uploadStorage.downloadUploadBuffer = vi.fn();
 
 const handler = require("../index");
 
@@ -470,6 +471,41 @@ describe("upload API", () => {
 
     expect(response.status).toBe(409);
     expect(response.body.error.code).toBe("upload_state_conflict");
+  });
+
+  it("serves an owned ready image upload as an immutable private image", async () => {
+    const ready = pendingUpload({ purpose: "image", content_type: "image/png", status: "ready", blob_name: `ready/${UPLOAD_ID}` });
+    uploads.getOwnedUpload.mockResolvedValueOnce(ready);
+    uploadStorage.downloadUploadBuffer.mockResolvedValueOnce(Buffer.from("png"));
+
+    const response = await invoke({ method: "GET", params: { id: UPLOAD_ID.toUpperCase(), action: "image" } });
+
+    expect(response.status).toBe(200);
+    expect(response.headers["Content-Type"]).toBe("image/png");
+    expect(response.headers["Cache-Control"]).toContain("immutable");
+    expect(response.body.toString()).toBe("png");
+    expect(uploads.getOwnedUpload).toHaveBeenCalledWith({
+      uploadId: UPLOAD_ID, tenantId: owner.tenantId, userId: owner.userId, purpose: "image", status: "ready",
+    });
+  });
+
+  it.each([
+    ["a missing or foreign upload", null],
+    ["a non-image content type", pendingUpload({ purpose: "image", content_type: "image/svg+xml", status: "ready" })],
+  ])("hides %s behind upload_not_found", async (_case, upload) => {
+    uploads.getOwnedUpload.mockResolvedValueOnce(upload);
+
+    const response = await invoke({ method: "GET", params: { id: UPLOAD_ID, action: "image" } });
+
+    expect(response.status).toBe(404);
+    expect(uploadStorage.downloadUploadBuffer).not.toHaveBeenCalled();
+  });
+
+  it("rejects GET for anything but the image action", async () => {
+    const response = await invoke({ method: "GET", params: { id: UPLOAD_ID, action: "complete" } });
+
+    expect(response.status).toBe(404);
+    expect(uploads.getOwnedUpload).not.toHaveBeenCalled();
   });
 });
 

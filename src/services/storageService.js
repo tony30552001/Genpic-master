@@ -165,6 +165,10 @@ export const putUploadBytes = async ({ blobUrl, sasToken, file, contentType }) =
 export const completeUpload = async (uploadId) =>
   apiPost(`${API_BASE_URL}/uploads/${uploadId}/complete`);
 
+/** Same-origin URL of an owned ready image upload, usable as an `<img>` src. */
+export const uploadImageUrl = (uploadId) =>
+  `${API_BASE_URL}/uploads/${encodeURIComponent(uploadId)}/image`;
+
 export const uploadFile = async (file, purpose) => {
   const contentType = purpose === "document" ? inferDocumentMimeType(file) : file.type;
   const grant = await createUpload({

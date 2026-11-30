@@ -1,4 +1,4 @@
-const { ok, error, options } = require("../_shared/http");
+const { ok, error, options, corsHeaders } = require("../_shared/http");
 const { requireAuth } = require("../_shared/auth");
 const { resolveIdentity } = require("../_shared/identity");
 const { rateLimit } = require("../_shared/rateLimit");
@@ -9,6 +9,7 @@ const {
   markUploadReady,
 } = require("../_shared/uploads");
 const {
+  downloadUploadBuffer,
   issueUploadGrant,
   maxBytesForPurpose,
   promoteUpload,
@@ -257,6 +258,36 @@ const handleComplete = async (context, req, identity, uploadId) => {
   }
 };
 
+const handleImage = async (context, req, identity, uploadId) => {
+  try {
+    const upload = await getOwnedUpload({
+      uploadId,
+      tenantId: identity.tenantId,
+      userId: identity.userId,
+      purpose: "image",
+      status: "ready",
+    });
+    const contentType = normalizeContentType(upload?.content_type);
+    if (!upload || !IMAGE_MIME_TYPES.has(contentType)) {
+      context.res = uploadNotFound(req);
+      return;
+    }
+    // A ready upload's bytes never change, so the browser may keep them.
+    context.res = {
+      status: 200,
+      headers: {
+        ...corsHeaders(req),
+        "Content-Type": contentType,
+        "Cache-Control": "private, max-age=31536000, immutable",
+        "X-Content-Type-Options": "nosniff",
+      },
+      body: await downloadUploadBuffer(upload),
+    };
+  } catch {
+    context.res = error("無法讀取上傳圖片", "upload_read_failed", 502, req);
+  }
+};
+
 module.exports = async function (context, req) {
   const method = String(req.method || "").toUpperCase();
   if (method === "OPTIONS") {
@@ -295,14 +326,24 @@ module.exports = async function (context, req) {
     return;
   }
 
+  const params = req.params || context.bindingData || {};
+  const rawUploadId = params.id;
+  const action = params.action;
+
+  if (method === "GET") {
+    if (typeof rawUploadId !== "string" || !UUID_PATTERN.test(rawUploadId) || action !== "image") {
+      context.res = uploadNotFound(req);
+      return;
+    }
+    await handleImage(context, req, owner, rawUploadId.toLowerCase());
+    return;
+  }
+
   if (method !== "POST") {
     context.res = uploadNotFound(req);
     return;
   }
 
-  const params = req.params || context.bindingData || {};
-  const rawUploadId = params.id;
-  const action = params.action;
   if (rawUploadId == null && action == null) {
     await handleCreate(context, req, owner);
     return;

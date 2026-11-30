@@ -23,7 +23,10 @@ vi.mock("../../services/aiService", () => ({
   waitForStoryboardJob: vi.fn(),
 }));
 
-vi.mock("../../services/storageService", () => ({ uploadFile: vi.fn() }));
+vi.mock("../../services/storageService", () => ({
+  uploadFile: vi.fn(),
+  uploadImageUrl: (id) => `/api/uploads/${id}/image`,
+}));
 vi.mock("../../lib/imageFile", async (load) => ({ ...await load(), imageUrlToFile: vi.fn(async () => new File(["png"], "frame.png", { type: "image/png" })) }));
 
 const shot = (id, action) => ({
@@ -207,6 +210,21 @@ describe("useVideoStoryboard", () => {
 
     await act(() => result.current.draft({ brief: "換成夜景", durationSeconds: 6 }));
     expect(result.current.board.baseProjectId).toBeNull();
+  });
+
+  it("loads thumbnails of a reopened board from its owned uploads", () => {
+    const { result } = renderHook(() => useVideoStoryboard({ modelKey: "kling", hasStartFrame: false }));
+
+    act(() => result.current.open({
+      ...importedBoard(),
+      global: { ...storyboard.global, characters: [barista] },
+    }));
+
+    expect(result.current.previews).toEqual({
+      [barista.uploadIds[0]]: `/api/uploads/${barista.uploadIds[0]}/image`,
+      [barista.uploadIds[1]]: `/api/uploads/${barista.uploadIds[1]}/image`,
+      [reference.uploadId]: `/api/uploads/${reference.uploadId}/image`,
+    });
   });
 
   it("shows agent failures in the conversation", async () => {

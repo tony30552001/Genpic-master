@@ -28,7 +28,7 @@ import useVideoGeneration from "@/hooks/useVideoGeneration";
 import useVideoStoryboard from "@/hooks/useVideoStoryboard";
 import { createVideoLastFrame, downloadVideoSubtitles, videoDownloadUrl } from "@/services/aiService";
 import { imageJobImageUrl } from "@/services/imageChatService";
-import { uploadFile } from "@/services/storageService";
+import { uploadFile, uploadImageUrl } from "@/services/storageService";
 import { readFileAsDataUrl } from "@/lib/imageFile";
 import { SCRIPT_DOCUMENT_ACCEPT, SOURCE_DOCUMENT_ACCEPT, durationChoices, segmentRange, storyboardSeconds } from "@/lib/videoStoryboard";
 import { cn } from "@/lib/utils";
@@ -77,9 +77,10 @@ const imageSource = (source) => {
 };
 
 // Saved sessions keep image previews small: generated images reload from their
-// job, uploaded data URLs are dropped and render as a placeholder.
+// job and uploaded images from their owned upload instead of a data URL.
 const savedPreviewUrl = (item) => {
   if (item.sourceImageJobId) return imageJobImageUrl(item.sourceImageJobId);
+  if (item.sourceUploadId) return uploadImageUrl(item.sourceUploadId);
   return /^https?:/.test(item.previewUrl || "") ? item.previewUrl : "";
 };
 
