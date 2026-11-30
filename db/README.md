@@ -12,17 +12,19 @@ postgresql://<user>:<password>@<host>:5432/<db>?sslmode=require
 
 ## Apply
 
-`api/scripts/migrate.cjs` reads `DATABASE_URL`（`DATABASE_SSL=true` 時啟用 SSL）。
+push 到 `main` 時 CI 會在部署 API 前自動套用（見 `docs/DEPLOYMENT_GUIDE_AZURE.md` 第 5 節）。
+`api/scripts/migrate.cjs` 讀取 `DATABASE_URL`（`DATABASE_SSL=true` 時啟用 SSL），以 `schema_migrations` 記錄已套用的檔案，只執行尚未記錄的 migration。
 
 ```powershell
-# 全部依序執行
+# 套用所有尚未執行的 migration
 npm --prefix api run migrate
 
-# 只執行指定檔案（部署新功能時常用）
-node api/scripts/migrate.cjs 012_deck_job_events.sql
+# 既有資料庫第一次使用時，標記到最後一支已套用的檔案
+node api/scripts/migrate.cjs --baseline 047_audio_uploads.sql
 ```
 
-所有 migration 都應可重複執行（`IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS`）。
+- 新增 schema 變更時使用下一個編號的新檔案；已套用的檔案不要再修改。
+- migration 會在新版 API 上線前執行，必須與目前線上的 API 相容；移除欄位要等不再讀取它的程式部署後再加入。
 
 Notes:
 - The schema uses `pgvector` and expects the `vector` extension.

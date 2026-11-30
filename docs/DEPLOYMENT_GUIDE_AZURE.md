@@ -60,9 +60,7 @@ App Service 會提供 `PORT`，不要在程式碼或設定中硬編固定 produc
 
 1. 安全備份資料庫及現有加密主金鑰；主金鑰必須維持可解密既有資料的值。
 2. 暫停一般生成流量並等待既有圖片／PPT 工作結束，避免新版本接手沒有完整模型來源的新舊混合工作。
-3. 對既有資料庫只套用尚未執行的 `026_image_model_catalog.sql`：
-   `node api\scripts\migrate.cjs 026_image_model_catalog.sql`。
-   不可重跑全部 migration；既有 `025_gpt_image_only.sql` 會重設租戶政策。
+3. push 到 `main` 時，CI 會先套用尚未執行的 `026_image_model_catalog.sql`（見第 5 節），再部署 API。
 4. 部署相同版本的前後端。在受控流量下，以管理員登入圖片模型目錄登錄原 `gpt-image-2`：
    填寫其實際 Azure v1 端點與 deployment name、金鑰、三種品質 `low/medium/high`，
    預設品質 `medium`。既有政策的識別碼不變，但必須完成連線登錄才能恢復生成。
@@ -94,13 +92,8 @@ App Service 會提供 `PORT`，不要在程式碼或設定中硬編固定 produc
 `https://<resource>.services.ai.azure.com/providers/falai/v1`，金鑰以 `SECRET_ENCRYPTION_KEY`
 加密保存，不得放進 App Service 的 `VITE_*` 或原始碼。
 
-正式部署前必須依序手動套用 `035_video_generation.sql` 與 `036_video_storyboard.sql`。
-`036` 會刪除預覽階段的影片任務與影片歷史紀錄（舊任務沒有分鏡），並新增使用者的不限額欄位：
-
-```powershell
-node api\scripts\migrate.cjs 035_video_generation.sql
-node api\scripts\migrate.cjs 036_video_storyboard.sql
-```
+`035_video_generation.sql` 與 `036_video_storyboard.sql` 由 CI 在部署 API 前套用（見第 5 節）。
+`036` 會刪除預覽階段的影片任務與影片歷史紀錄（舊任務沒有分鏡），並新增使用者的不限額欄位。
 
 接著在管理中心設定：
 
@@ -118,7 +111,7 @@ Pixora 只會把供應商金鑰送到與模型端點完全相同的 Foundry 主�
 Prompt 優化、設計簡報、風格分析、檔名生成與對話創作。每個用途可另外指派
 一個備援模型。金鑰以 `SECRET_ENCRYPTION_KEY` 加密後存放於資料庫。
 `db/migrations/030_llm_models_drop_provider.sql` 移除了 `llm_models.provider` 欄位並要求端點必填；
-請先部署不再讀取該欄位的程式，再套用這個 migration。
+CI 會在部署 API 前套用 migration，所以這類移除欄位的 migration 必須等不再讀取該欄位的程式部署後，另以一次 push 加入。
 
 PPT Master 簡報生成（大綱、逐頁 SVG 撰寫與修復迴圈）使用「設計簡報」用途指派的模型。
 這條路徑跑在背景 worker，可接受較長延遲以換取更嚴謹的 SVG 版面推理。
@@ -157,34 +150,42 @@ VITE_API_BASE_URL=/api
 
 現有 workflow 會：
 
-1. Build 前端並部署 `dist/` 到 SWA。
-2. 將 `api/` 原始檔、`package.json` 與 `package-lock.json` 部署到 App Service。
-3. App Service 的 `SCM_DO_BUILD_DURING_DEPLOYMENT=true` 由 Oryx 使用 Node 22 安裝 production dependencies。
-4. push 到 `main` 時，以 `Azure/webapps-deploy@v3` 將 API 部署到 App Service；文件-only push 不會觸發部署。
-5. Pull Request 只部署 SWA preview，不會覆蓋正式 API。
+1. push 到 `main` 時先執行「Migrate Database」job 套用尚未執行的 migration；失敗時不會部署 API 與前端。
+2. Build 前端並部署 `dist/` 到 SWA。
+3. 將 `api/` 原始檔、`package.json` 與 `package-lock.json` 部署到 App Service。
+4. App Service 的 `SCM_DO_BUILD_DURING_DEPLOYMENT=true` 由 Oryx 使用 Node 22 安裝 production dependencies。
+5. push 到 `main` 時，以 `Azure/webapps-deploy@v3` 將 API 部署到 App Service；文件-only push 不會觸發部署。
+6. Pull Request 只部署 SWA preview，不會覆蓋正式 API，也不會執行 migration。
 
 Repository secrets：
 
 - `AZURE_API_APP_SERVICE_NAME`
 - `AZURE_API_APP_SERVICE_PUBLISH_PROFILE`
+- `DATABASE_URL`（與 App Service 相同的正式資料庫連線字串）
 
 workflow 不再使用 `api_location: "api"`；API 由獨立 App Service deployment step 提供。
 不要將本機 `node_modules` 放入 deployment package，避免 OneDeploy 在重新建置依賴時留下不完整的壓縮檔。
 
 ## 5. 資料庫 migration
 
-部署 async image jobs 與 BFF session 前，先對正式 PostgreSQL 執行最新 migrations：
+push 到 `main` 時，workflow 的「Migrate Database」job 以 `DATABASE_URL` secret 執行 `npm --prefix api run migrate`，
+成功後才部署 API 與前端。`api/scripts/migrate.cjs` 以 `schema_migrations` 資料表記錄已套用的檔案，
+只依檔名順序執行尚未記錄的 migration，並以 advisory lock 避免同時執行。
+
+- migration 在新版 API 上線前套用，所以必須與目前線上的 API 相容：新增資料表、欄位或放寬限制可以直接加入；
+  移除或改名欄位要等不再使用它的程式部署後，再以另一次 push 加入。
+- 已記錄的檔案不會重跑；修正已套用的 migration 要新增下一號檔案，不要改舊檔。
+- GitHub runner 透過 PostgreSQL 防火牆的「允許 Azure 服務」規則連線；移除該規則會讓 job 連線失敗。
+
+對已有資料表但沒有 `schema_migrations` 紀錄的資料庫，腳本會拒絕執行。先以最後一支已套用的檔案基準化一次：
 
 ```powershell
 $env:DATABASE_URL = "<postgresql-connection-string>"
 $env:DATABASE_SSL = "true"
-node api/scripts/migrate.cjs
+node api/scripts/migrate.cjs --baseline 047_audio_uploads.sql
 ```
 
-`009_image_generation_jobs.sql` 與 `010_auth_sessions.sql` 只新增 job/session tables 和 indexes；不會修改既有 history 資料。執行前請確認 App Service 使用的資料庫連線字串相同。
-
-對話創作需要 `028_image_chats.sql`（對話、訊息與 chat 來源的生成紀錄）。既有資料庫只套用這一支：
-`node api\scripts\migrate.cjs 028_image_chats.sql`，再於管理中心指派「對話創作」用途的模型。
+對話創作需要 `028_image_chats.sql`；套用後於管理中心指派「對話創作」用途的模型。
 
 若暫時 rollback 回 Azure Functions，`FUNCTIONS_WORKER_RUNTIME` 會讓 GPT Image 2
 回到原本的同步 handler 路徑；非同步 worker 只在 App Service `npm start` 中啟動。

@@ -106,6 +106,7 @@ Azure Static Web Apps serves `dist/`. The linked App Service runs `api/server.js
 - SQL MUST remain parameterized.
 - After changing an API handler, run `node --check` and verify every `$N` placeholder matches the parameter array.
 - Product-required schema changes use the next numbered file in `db/migrations/`. Do not create migrations solely to preserve obsolete behavior or data shapes.
+- CI applies pending migrations (tracked in `schema_migrations`) before deploying the API, so a migration must work with the currently deployed API. Never edit an applied migration file.
 - Never commit or log secrets, credentials, tokens, or connection strings.
 
 ## Validation and Git
