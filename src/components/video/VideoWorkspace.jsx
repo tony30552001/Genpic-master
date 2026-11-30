@@ -30,7 +30,7 @@ import { createVideoLastFrame, downloadVideoSubtitles, videoDownloadUrl } from "
 import { imageJobImageUrl } from "@/services/imageChatService";
 import { uploadFile, uploadImageUrl } from "@/services/storageService";
 import { readFileAsDataUrl } from "@/lib/imageFile";
-import { SCRIPT_DOCUMENT_ACCEPT, SOURCE_DOCUMENT_ACCEPT, durationChoices, segmentRange, storyboardSeconds } from "@/lib/videoStoryboard";
+import { SCRIPT_DOCUMENT_ACCEPT, SOURCE_DOCUMENT_ACCEPT, durationChoices, segmentRange, storyboardHasSoundtrack, storyboardSeconds } from "@/lib/videoStoryboard";
 import { cn } from "@/lib/utils";
 import ChatHistory from "@/components/chat/ChatHistory";
 import Reasoning from "@/components/chat/Reasoning";
@@ -565,6 +565,8 @@ export default function VideoWorkspace({
   const hasQuota = unlimited || remainingQuota > 0;
   const drafting = pending === "draft" || pending === "script";
   const revising = Boolean(board) && boardVisible;
+  const soundtrackReplacesAudio = storyboardHasSoundtrack(board?.storyboard);
+  const nativeAudio = generateAudio && !soundtrackReplacesAudio;
   const canStart = Boolean(model && !isUploading && !pending);
   const canSend = Boolean(brief.trim() && canStart);
   const recentVideos = useMemo(() => historyItems.filter((item) => item.videoProjectId), [historyItems]);
@@ -621,7 +623,7 @@ export default function VideoWorkspace({
     mode: nextSource ? "i2v" : "t2v",
     resolution: model.family === "minimax-h3-max" ? effectiveResolution : undefined,
     aspectRatio,
-    generateAudio,
+    generateAudio: nativeAudio,
     sourceUploadId: nextSource?.sourceUploadId,
     sourceImageJobId: nextSource?.sourceImageJobId,
     endSourceUploadId: nextSource ? endSource?.sourceUploadId : undefined,
@@ -839,7 +841,7 @@ export default function VideoWorkspace({
     !revising && `${durationSeconds} 秒`,
     !source && aspectRatio,
     model?.family === "minimax-h3-max" && effectiveResolution,
-    generateAudio && "含音訊",
+    nativeAudio && "含音訊",
   ].filter(Boolean).join(" · ") || "設定";
 
   const boardProps = {
@@ -1076,8 +1078,11 @@ export default function VideoWorkspace({
                 )}
                 {model?.capabilities?.supportsAudioToggle && model.allowAudio && (
                   <SettingRow label="含音訊">
-                    <input type="checkbox" aria-label="含音訊" checked={generateAudio} onChange={(event) => setGenerateAudio(event.target.checked)} className="size-4 accent-primary" />
+                    <input type="checkbox" aria-label="含音訊" aria-describedby={soundtrackReplacesAudio ? "video-native-audio-note" : undefined} checked={nativeAudio} disabled={soundtrackReplacesAudio} onChange={(event) => setGenerateAudio(event.target.checked)} className="size-4 accent-primary disabled:opacity-50" />
                   </SettingRow>
+                )}
+                {model?.capabilities?.supportsAudioToggle && model.allowAudio && soundtrackReplacesAudio && (
+                  <p id="video-native-audio-note" className="-mt-1 text-xs text-muted-foreground">已加入旁白或配樂，影片不使用模型原生音訊。</p>
                 )}
                 {source && (
                   <SettingRow label="尾影格">

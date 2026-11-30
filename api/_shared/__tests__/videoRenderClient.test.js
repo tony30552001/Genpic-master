@@ -116,7 +116,7 @@ describe("videoRenderClient.extractLastFrame", () => {
         {
           kind: "video",
           blobName: "a.mp4",
-          sourceAudio: "duck",
+          sourceAudio: "mute",
           narrations: [{ blobName: "narr/s1.wav", offset: 0, cues: [{ start: 0, end: 1.5, text: "早安" }] }],
           overlays: [{ start: 0, end: 5, lines: ["步驟一"] }],
         },
@@ -146,7 +146,7 @@ describe("videoRenderClient.extractLastFrame", () => {
         {
           kind: "video",
           url: "https://acct.blob.core.windows.net/generated/a.mp4?sp=r",
-          sourceAudio: "duck",
+          sourceAudio: "mute",
           narrations: [
             {
               url: "https://acct.blob.core.windows.net/generated/narr/s1.wav?sp=r",

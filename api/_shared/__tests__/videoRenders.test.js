@@ -55,7 +55,7 @@ const projectRow = {
         title: "測試影片",
         global: { subtitles: true, transition: "fade" },
         shots: [
-          { id: "s1", source: "generate", duration: 10, onScreenText: ["開場標題"] },
+          { id: "s1", source: "generate", duration: 10, narration: "這是第一幕旁白。", onScreenText: ["開場標題"] },
           { id: "s2", source: "generate", duration: 10, onScreenText: [] },
         ],
       },
@@ -84,7 +84,7 @@ beforeEach(() => {
 });
 
 describe("video render worker", () => {
-  it("builds a timeline render plan, ducks MiniMax audio under narration, and records subtitle metadata under lock", async () => {
+  it("builds a timeline render plan, mutes native audio across a narrated film, and records subtitle metadata under lock", async () => {
     claim();
     respond([
       ["FROM video_projects", projectRow],
@@ -111,7 +111,7 @@ describe("video render worker", () => {
         {
           kind: "video",
           blobName: "videos/jobs/a/1.mp4",
-          sourceAudio: "duck",
+          sourceAudio: "mute",
           narrations: [
             {
               blobName: "videos/projects/p1/narration/s1.wav",
@@ -124,7 +124,7 @@ describe("video render worker", () => {
         {
           kind: "video",
           blobName: "videos/jobs/b/1.mp4",
-          sourceAudio: "keep",
+          sourceAudio: "mute",
           narrations: [],
           overlays: [],
         },
@@ -170,6 +170,27 @@ describe("video render worker", () => {
 
     const { bgm } = videoRenderClient.renderTimeline.mock.calls[0][0];
     expect(bgm).toEqual({ blobName: expect.stringMatching(/^videos\/bgm-presets\/warm-chill-[0-9a-f]{12}\.mp3$/), volume: "low" });
+  });
+
+  it("keeps native audio only when the film has neither narration nor music", async () => {
+    claim();
+    const [project] = projectRow.rows;
+    respond([
+      ["FROM video_projects", {
+        rows: [{
+          ...project,
+          narration_assets: null,
+          storyboard: { ...project.storyboard, shots: project.storyboard.shots.map(({ narration: _n, ...shot }) => shot) },
+        }],
+      }],
+      ["FROM video_generation_jobs", succeededSegments],
+    ]);
+    videoRenderClient.renderTimeline.mockResolvedValue({ blobName: "out.mp4", sizeBytes: 1, durationSeconds: 20 });
+
+    await processNextVideoRender();
+
+    const { clips } = videoRenderClient.renderTimeline.mock.calls[0][0];
+    expect(clips.map((clip) => clip.sourceAudio)).toEqual(["keep", "keep"]);
   });
 
   it("fails the render when a custom background track is no longer available", async () => {

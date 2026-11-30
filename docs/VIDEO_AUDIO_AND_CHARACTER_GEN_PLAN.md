@@ -82,6 +82,7 @@
   - 音量檔位（基準／避讓目標）：`low` `0.18`／約 `0.08`；`medium`（預設）`0.30`／約 `0.12`；`high` `0.45`／約 `0.18`。
   - **Smart Ducking**：旁白必須**先單獨混成 `[narr_mix]`**，再 `asplit=2[narr_out][narr_sc]`，只以 `[narr_sc]` 作為配樂 `sidechaincompress` 的側鏈（attack 約 80ms、release 約 450ms，說話時壓到基準約 40%），避免影片原音觸發壓低配樂。最後將原音（若有）、`[narr_out]` 與避讓後的配樂 `amix`，再接 `alimiter=limit=0.95`。
 - `smoke.py`：新增「配樂＋旁白避讓＋淡出」端對端測試，並**量測旁白段與空檔段的配樂 RMS 差異**（Azure Speech WAV 電平偏低，`threshold` 預設值可能無法觸發），確保 `az acr build` 在 Debian FFmpeg 7.1 直接驗證。
+- **模型原生音訊規則**：影片只要有任一幕旁白或設定配樂（`hasSoundtrack`，`api/_shared/videoStoryboard.js` 與 `src/lib/videoStoryboard.js` 的 `storyboardHasSoundtrack`），`api/_shared/videoRenders.js` 就讓全片所有影片 clip 的 `sourceAudio` 為 `"mute"`；兩者皆無才保留（`"keep"`）。`createVideoProject` 同時把 `generateAudio` 改為 `false`，不為會被靜音的原生音訊付費，前端「含音訊」選項停用並說明原因。原因：MiniMax 固定生成原生音訊，常含模型自創的含糊人聲，與旁白並存時聽起來像另一種語言。
 
 ### 6. 前端 UI/UX（定案：C2「混音時間軸・概覽」）
 

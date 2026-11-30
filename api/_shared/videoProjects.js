@@ -3,13 +3,14 @@ const { query } = require("./db");
 const { uploadGeneratedBlob } = require("./blobStorage");
 const { resolveOwnedImageUpload } = require("./imageUploads");
 const { getImageJobForUser } = require("./imageJobs");
-const { VideoModelError, getVideoModelFamily, validateVideoOptions } = require("./videoModelFamilies");
+const { VideoModelError, validateVideoOptions } = require("./videoModelFamilies");
 const { resolveVideoModel, withVideoModelTransaction } = require("./videoModels");
 const { ensureVideoSettings, resolveSpeechConfig } = require("./videoPolicy");
 const { SpeechTtsError, synthesizeSpeech } = require("./speechTts");
 const { assertOwnedBgm } = require("./videoBgm");
 const {
   applyNarrationDurations,
+  hasSoundtrack,
   normalizeStoryboard,
   planSegments,
   storyboardNeedsRender,
@@ -306,8 +307,9 @@ const createVideoProject = async ({
       throw new VideoModelError("此影片模型尚未開放給使用者", "video_model_not_allowed", 403);
     }
     const model = await resolveVideoModel({ tenantId, modelKey, client });
-    const family = getVideoModelFamily(model.family);
     const segments = planSegments(storyboard, model, { mode });
+    // The render drops native audio under a designed soundtrack, so never pay to generate it.
+    const wantsNativeAudio = Boolean(generateAudio) && !hasSoundtrack(storyboard);
     const needsRender = storyboardNeedsRender(storyboard, segments.length);
     assertSourceShape({ sources, mode, segmentCount: segments.length });
     if (needsRender && !videoRenderClient.isConfigured()) {
@@ -324,8 +326,7 @@ const createVideoProject = async ({
         durationSeconds: segment.durationSeconds,
         resolution,
         aspectRatio,
-        // Mute Kling native audio on narrated segments so it cannot clash with voiceover.
-        generateAudio: segment.hasNarration && family.supportsAudio ? false : generateAudio,
+        generateAudio: wantsNativeAudio,
       })
     );
     const reused = await findReusableJobs({
@@ -354,7 +355,7 @@ const createVideoProject = async ({
           modelKey,
           JSON.stringify(storyboard),
           aspectRatio || "16:9",
-          Boolean(generateAudio),
+          wantsNativeAudio,
           needsRender,
           narrationAssets ? JSON.stringify(narrationAssets) : null,
         ]

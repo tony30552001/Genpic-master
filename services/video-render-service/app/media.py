@@ -44,7 +44,7 @@ class PreparedClip:
     kind: str  # "video" | "image"
     path: Path
     duration: float | None = None
-    source_audio: str = "keep"  # "keep" | "duck" | "mute"
+    source_audio: str = "keep"  # "keep" | "mute"
     narrations: list[PreparedNarration] = field(default_factory=list)
     overlays: list[PreparedOverlay] = field(default_factory=list)
 
@@ -275,7 +275,7 @@ def render_timeline(
     bgm: PreparedBgm | None = None,
 ) -> dict:
     """Compose clips (videos and/or static images), optional transitions, source
-    audio ducking/muting, narration tracks, looped background music that ducks
+    audio muting, narration tracks, looped background music that ducks
     under narration, on-screen text and ASS subtitles in a single ffmpeg pass."""
     if not clips:
         raise MediaError("at least one clip is required")
@@ -396,9 +396,8 @@ def render_timeline(
 
         if has_any_audio:
             if clip.kind == "video" and probed[idx]["audio"] is not None and clip.source_audio != "mute":
-                vol = ",volume=0.15" if clip.source_audio == "duck" else ""
                 filters.append(
-                    f"[{in_idx}:a:0]aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo{vol},asetpts=PTS-STARTPTS[a{idx}]"
+                    f"[{in_idx}:a:0]aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[a{idx}]"
                 )
             else:
                 filters.append(

@@ -1,9 +1,10 @@
 const { query, getPool } = require("./db");
 const { getImageJobForUser } = require("./imageJobs");
 const { resolveOwnedImageUpload } = require("./imageUploads");
-const { VideoModelError, getVideoModelFamily } = require("./videoModelFamilies");
+const { VideoModelError } = require("./videoModelFamilies");
 const { VideoRenderError, renderTimeline } = require("./videoRenderClient");
 const { resolveBgmSource } = require("./videoBgm");
+const { hasSoundtrack } = require("./videoStoryboard");
 
 const MAX_ATTEMPTS = 3;
 // Longer than one /render call (VIDEO_RENDER_CONCAT_TIMEOUT_MS), so a live
@@ -223,10 +224,8 @@ const resolveImageShotSource = async ({ shot, tenantId, userId }) => {
 const buildRenderPlan = async (projectId) => {
   const projectResult = await query(
     `SELECT p.id, p.tenant_id, p.user_id, p.model_key, p.storyboard,
-            p.aspect_ratio, p.generate_audio, p.narration_assets,
-            m.family AS model_family
+            p.aspect_ratio, p.narration_assets
      FROM video_projects p
-     LEFT JOIN video_models m ON m.tenant_id = p.tenant_id AND m.model_key = p.model_key
      WHERE p.id = $1`,
     [projectId]
   );
@@ -254,14 +253,8 @@ const buildRenderPlan = async (projectId) => {
     ? project.narration_assets
     : {};
 
-  let family = null;
-  if (project.model_family) {
-    try {
-      family = getVideoModelFamily(project.model_family);
-    } catch {
-      family = null;
-    }
-  }
+  // A designed soundtrack (narration or music) replaces model-native audio for the whole film.
+  const nativeAudio = hasSoundtrack(storyboard) ? "mute" : "keep";
 
   const jobByShotId = new Map();
   for (const job of jobs) {
@@ -332,19 +325,10 @@ const buildRenderPlan = async (projectId) => {
       localOffset += segDuration;
     }
 
-    let sourceAudio = "keep";
-    if (narrations.length > 0) {
-      if (family?.supportsAudio) {
-        sourceAudio = "mute";
-      } else {
-        sourceAudio = project.generate_audio ? "duck" : "mute";
-      }
-    }
-
     clips.push({
       kind: "video",
       blobName: job.result_blob_name,
-      sourceAudio,
+      sourceAudio: nativeAudio,
       narrations,
       overlays,
     });
@@ -356,7 +340,7 @@ const buildRenderPlan = async (projectId) => {
       clips.push({
         kind: "video",
         blobName: job.result_blob_name,
-        sourceAudio: "keep",
+        sourceAudio: nativeAudio,
         narrations: [],
         overlays: [],
       });

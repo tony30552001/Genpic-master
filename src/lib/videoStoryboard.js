@@ -117,6 +117,10 @@ export const estimateNarrationSeconds = (text) => {
 export const storyboardHasNarration = (storyboard) =>
   Boolean(storyboard?.shots?.some((shot) => Boolean((shot.narration || "").trim())));
 
+/** Narration or music replace the model's native audio (see hasSoundtrack in api/_shared/videoStoryboard.js). */
+export const storyboardHasSoundtrack = (storyboard) =>
+  Boolean(storyboard?.global?.bgm) || storyboardHasNarration(storyboard);
+
 /** Each shot's place on the film timeline; narration starts with its shot (see api/_shared/videoRenders.js). */
 export const audioTimeline = (shots) => {
   let start = 0;

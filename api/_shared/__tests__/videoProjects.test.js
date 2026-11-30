@@ -250,4 +250,19 @@ describe("createVideoProject reuse", () => {
     expect(db.query).toHaveBeenCalledWith(expect.stringContaining("FROM uploads"), expect.any(Array));
     expect(client.query.mock.calls.some(([sql]) => sql.includes("INSERT INTO video_projects"))).toBe(false);
   });
+
+  it.each([
+    ["no soundtrack", {}, true],
+    ["background music", { bgm: { source: "preset", trackId: "warm-chill", volume: "low" } }, false],
+  ])("requests native audio only when the film has no designed soundtrack (%s)", async (_label, global, expected) => {
+    const client = admission();
+    await createVideoProject({
+      tenantId: "t", userId: "u", modelKey: "kling", generateAudio: true, storyboard: { global, shots: [] },
+    });
+
+    expect(videoModelFamilies.validateVideoOptions.mock.calls.map(([options]) => options.generateAudio))
+      .toEqual([expected, expected, expected]);
+    const [, projectValues] = client.query.mock.calls.find(([sql]) => sql.includes("INSERT INTO video_projects"));
+    expect(projectValues[6]).toBe(expected);
+  });
 });

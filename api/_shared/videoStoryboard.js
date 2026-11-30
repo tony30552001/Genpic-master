@@ -450,6 +450,10 @@ const planSegments = (storyboard, model, { mode }) => {
   });
 };
 
+/** Narration or background music: the film's audio is designed, so model-native audio is dropped. */
+const hasSoundtrack = (storyboard) =>
+  Boolean(storyboard.global?.bgm) || storyboard.shots.some((shot) => Boolean(shot.narration));
+
 const storyboardNeedsRender = (storyboard, segmentCount) => {
   if (segmentCount !== 1) return true;
   if (storyboard.global.bgm) return true;
@@ -784,6 +788,7 @@ module.exports = {
   assertScriptFidelity,
   compileStoryboard,
   durationRange,
+  hasSoundtrack,
   normalizeCharacters,
   normalizeStoryboard,
   planSegments,

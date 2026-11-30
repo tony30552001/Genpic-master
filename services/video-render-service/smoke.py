@@ -3,7 +3,7 @@
 1. Encodes a clip that is red for one second, then blue, and asserts the
    extracted last frame is blue at the source resolution.
 2. Concatenates matching clips by stream copy, and renders a full Phase 4
-   timeline (video + static PNG image + crossfade + ducked source audio +
+   timeline (video + static PNG image + crossfade + muted source audio +
    narration WAV + onScreenText + ASS subtitles + .srt export), plus looped
    background music that ducks under narration at distinct volume presets.
 3. Drives the HTTP routes with blob transfer replaced by local file copies.
@@ -138,7 +138,7 @@ def check_timeline(workdir: Path) -> tuple[Path, Path]:
             media.PreparedClip(
                 kind="video",
                 path=red,
-                source_audio="duck",
+                source_audio="mute",
                 narrations=[
                     media.PreparedNarration(
                         path=narr,

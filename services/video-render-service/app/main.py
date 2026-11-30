@@ -78,7 +78,7 @@ class TimelineClip(BaseModel):
     kind: Literal["video", "image"]
     url: str = Field(min_length=1, max_length=4096)
     duration: float | None = Field(default=None, gt=0, le=60)
-    sourceAudio: Literal["keep", "duck", "mute"] = "keep"
+    sourceAudio: Literal["keep", "mute"] = "keep"
     narrations: list[NarrationTrack] = Field(default_factory=list, max_length=12)
     overlays: list[TextOverlay] = Field(default_factory=list, max_length=12)
 
