@@ -77,7 +77,6 @@ export const MAX_PROJECT_SECONDS = 120;
 export const MAX_NARRATION_LENGTH = 500;
 export const MAX_ON_SCREEN_LINES = 4;
 export const MAX_ON_SCREEN_LINE_LENGTH = 60;
-export const NARRATION_CHARS_PER_SECOND = 4.2;
 export const PROMPT_LIMIT = 2500;
 export const MAX_SCRIPT_SOURCE = 50000;
 export const MAX_SHOT_REFERENCES = 10;
@@ -108,11 +107,42 @@ export const isScriptShot = (shot) => Boolean(shot?.script);
 export const isImageShot = (shot) => shot?.source === "image";
 export const shotMaxSeconds = (shot) => (isImageShot(shot) ? MAX_IMAGE_SHOT_SECONDS : MAX_SHOT_SECONDS);
 
+// Mirrors estimateNarrationSeconds and narrationShotSeconds in api/_shared/videoStoryboard.js.
+const NARRATION_PAD_SECONDS = 0.5;
+const HAN_CHARS_PER_SECOND = 4.4;
+const LATIN_WORD_SECONDS = 0.35;
+const DIGIT_SECONDS = 0.25;
+const WEAK_PAUSE_SECONDS = 0.2;
+const STRONG_PAUSE_SECONDS = 0.4;
+
+const countMatches = (text, pattern) => (text.match(pattern) || []).length;
+
+/** Estimated speaking time in seconds (one decimal); 0 when there is nothing to read. */
 export const estimateNarrationSeconds = (text) => {
-  const length = (text || "").trim().length;
-  if (!length) return 0;
-  return Math.ceil(length / NARRATION_CHARS_PER_SECOND + 0.5);
+  const body = String(text || "").trim().replace(/[\s\p{P}\p{S}]+$/u, "");
+  if (!body) return 0;
+  const seconds =
+    countMatches(body, /\p{Script=Han}/gu) / HAN_CHARS_PER_SECOND +
+    countMatches(body, /[A-Za-z]+/g) * LATIN_WORD_SECONDS +
+    countMatches(body, /\d/g) * DIGIT_SECONDS +
+    countMatches(body, /[，,、：:]/g) * WEAK_PAUSE_SECONDS +
+    countMatches(body, /[。！？!?；;\n]|…+/g) * STRONG_PAUSE_SECONDS;
+  return Math.round(seconds * 10) / 10;
 };
+
+/** Shortest shot that fits a narration of the given speaking time. */
+export const narrationShotSeconds = (speechSeconds) => Math.ceil(speechSeconds + NARRATION_PAD_SECONDS);
+
+/** Speaking time rounded to half a second for display ("7" or "7.5"). */
+export const formatSpeechSeconds = (seconds) => String(Math.max(0.5, Math.round(seconds * 2) / 2));
+
+/** Shots the backend will lengthen to fit their narration, by estimate. */
+export const narrationExtensions = (storyboard) =>
+  (storyboard?.shots || []).flatMap((shot, index) => {
+    const speech = estimateNarrationSeconds(shot.narration);
+    const needed = speech ? narrationShotSeconds(speech) : 0;
+    return needed > shot.duration ? [{ shotId: shot.id, index, title: shot.title || "", from: shot.duration, to: needed }] : [];
+  });
 
 export const storyboardHasNarration = (storyboard) =>
   Boolean(storyboard?.shots?.some((shot) => Boolean((shot.narration || "").trim())));

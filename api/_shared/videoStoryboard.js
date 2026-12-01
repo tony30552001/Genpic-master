@@ -1,5 +1,5 @@
 const { VideoModelError, getVideoModelFamily } = require("./videoModelFamilies");
-const { DEFAULT_SPEECH_VOICE, countNarrationCharacters, isValidSpeechVoice } = require("./speechTts");
+const { DEFAULT_SPEECH_VOICE, isValidSpeechVoice } = require("./speechTts");
 const { BGM_VOLUMES, DEFAULT_BGM_VOLUME, isValidBgmTrack } = require("./videoBgm");
 
 const MAX_SHOTS = 30;
@@ -11,6 +11,12 @@ const MAX_NARRATION_LENGTH = 500;
 const MAX_ON_SCREEN_LINES = 4;
 const MAX_ON_SCREEN_LINE_LENGTH = 60;
 const NARRATION_PAD_SECONDS = 0.5;
+// Calibrated against Azure zh-TW neural narration (about 4.4 Han characters per second).
+const HAN_CHARS_PER_SECOND = 4.4;
+const LATIN_WORD_SECONDS = 0.35;
+const DIGIT_SECONDS = 0.25;
+const WEAK_PAUSE_SECONDS = 0.2;
+const STRONG_PAUSE_SECONDS = 0.4;
 const PROMPT_LIMIT = 2500;
 const MAX_SCRIPT_SOURCE = 50_000;
 const MAX_SHOT_REFERENCES = 10;
@@ -466,6 +472,28 @@ const storyboardNeedsRender = (storyboard, segmentCount) => {
   );
 };
 
+const countMatches = (text, pattern) => (text.match(pattern) || []).length;
+
+/**
+ * Estimated speaking time: Han characters at the voice rate, Latin words and
+ * digits as their own units, punctuation as pauses. Whitespace, quotes and
+ * trailing punctuation take no time. The frontend mirrors this estimate.
+ */
+const estimateNarrationSeconds = (text) => {
+  const body = String(text || "").trim().replace(/[\s\p{P}\p{S}]+$/u, "");
+  if (!body) return 0;
+  const seconds =
+    countMatches(body, /\p{Script=Han}/gu) / HAN_CHARS_PER_SECOND +
+    countMatches(body, /[A-Za-z]+/g) * LATIN_WORD_SECONDS +
+    countMatches(body, /\d/g) * DIGIT_SECONDS +
+    countMatches(body, /[，,、：:]/g) * WEAK_PAUSE_SECONDS +
+    countMatches(body, /[。！？!?；;\n]|…+/g) * STRONG_PAUSE_SECONDS;
+  return Math.round(seconds * 10) / 10;
+};
+
+/** Shortest shot that fits a narration of the given speaking time. */
+const narrationShotSeconds = (speechSeconds) => Math.ceil(speechSeconds + NARRATION_PAD_SECONDS);
+
 /**
  * Ensures every narrated shot is at least `ceil(audioDuration + 0.5)` seconds
  * long, then re-validates the storyboard so per-shot and total limits still hold.
@@ -475,7 +503,7 @@ const applyNarrationDurations = (storyboard, durationsByShotId) => {
   const shots = storyboard.shots.map((shot) => {
     const audioSeconds = Number(durationsByShotId[shot.id]);
     if (!Number.isFinite(audioSeconds) || audioSeconds <= 0) return shot;
-    const minSeconds = Math.ceil(audioSeconds + NARRATION_PAD_SECONDS);
+    const minSeconds = narrationShotSeconds(audioSeconds);
     if (minSeconds <= shot.duration) return shot;
     return { ...shot, duration: minSeconds };
   });
@@ -629,11 +657,12 @@ const storyboardWarnings = (storyboard, { hasStartFrame = false } = {}) =>
     const warnings = [];
     const add = (code, message) => warnings.push({ shotId: shot.id, code, message });
     if (shot.narration) {
-      const estimatedSeconds = Math.ceil(countNarrationCharacters(shot.narration) / 4.5 + NARRATION_PAD_SECONDS);
-      if (estimatedSeconds > shot.duration) {
+      const speechSeconds = estimateNarrationSeconds(shot.narration);
+      const neededSeconds = narrationShotSeconds(speechSeconds);
+      if (neededSeconds > shot.duration) {
         add(
           "narration_too_long",
-          `旁白約需 ${estimatedSeconds} 秒，超過目前 ${shot.duration} 秒；生成時會自動拉長此幕並重排分段`
+          `旁白預估約 ${speechSeconds} 秒，此幕需至少 ${neededSeconds} 秒（目前 ${shot.duration} 秒）；送出前會請你確認是否延長`
         );
       }
     }
@@ -788,8 +817,10 @@ module.exports = {
   assertScriptFidelity,
   compileStoryboard,
   durationRange,
+  estimateNarrationSeconds,
   hasSoundtrack,
   normalizeCharacters,
+  narrationShotSeconds,
   normalizeStoryboard,
   planSegments,
   quotedTexts,

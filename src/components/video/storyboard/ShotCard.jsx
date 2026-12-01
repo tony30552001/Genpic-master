@@ -13,6 +13,7 @@ import {
   MAX_ON_SCREEN_LINES,
   SHOT_SIZE_LABELS,
   estimateNarrationSeconds,
+  formatSpeechSeconds,
   isImageShot,
   isScriptShot,
   shotMaxSeconds,
@@ -224,7 +225,7 @@ function NarrationAndOverlay({ shot, label, onChange }) {
             <Mic className="size-3 text-primary" aria-hidden="true" />旁白（中文配音）
           </span>
           <span className={cn("tabular-nums", overNarration && "font-medium text-destructive")}>
-            {narration.length}/{MAX_NARRATION_LENGTH} 字{estSeconds > 0 ? ` · 預估約 ${estSeconds} 秒` : ""}
+            {narration.length}/{MAX_NARRATION_LENGTH} 字{estSeconds > 0 ? ` · 預估約 ${formatSpeechSeconds(estSeconds)} 秒` : ""}
           </span>
         </div>
         <textarea
@@ -236,11 +237,6 @@ function NarrationAndOverlay({ shot, label, onChange }) {
           className="w-full resize-none rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs leading-relaxed field-sizing-content placeholder:text-muted-foreground focus-visible:border-primary focus-visible:outline-none"
           aria-label={`${label}旁白`}
         />
-        {estSeconds > shot.duration && (
-          <p className="text-[11px] tabular-nums text-amber-700 dark:text-amber-300">
-            預估朗讀約 {estSeconds} 秒，超過目前 {shot.duration} 秒；送出時將依實際語音長度自動延長此幕。
-          </p>
-        )}
       </div>
 
       <div className="space-y-1">

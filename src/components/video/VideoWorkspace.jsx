@@ -30,7 +30,9 @@ import { createVideoLastFrame, downloadVideoSubtitles, videoDownloadUrl } from "
 import { imageJobImageUrl } from "@/services/imageChatService";
 import { uploadFile, uploadImageUrl } from "@/services/storageService";
 import { readFileAsDataUrl } from "@/lib/imageFile";
-import { SCRIPT_DOCUMENT_ACCEPT, SOURCE_DOCUMENT_ACCEPT, durationChoices, segmentRange, storyboardHasSoundtrack, storyboardSeconds } from "@/lib/videoStoryboard";
+import {
+  SCRIPT_DOCUMENT_ACCEPT, SOURCE_DOCUMENT_ACCEPT, durationChoices, narrationExtensions, segmentRange, storyboardHasSoundtrack, storyboardSeconds,
+} from "@/lib/videoStoryboard";
 import { cn } from "@/lib/utils";
 import ChatHistory from "@/components/chat/ChatHistory";
 import Reasoning from "@/components/chat/Reasoning";
@@ -40,6 +42,7 @@ import VideoStream from "./VideoStream";
 import SegmentEditDialog from "./SegmentEditDialog";
 import SegmentGrid, { ViewModeToggle } from "./SegmentGrid";
 import { STATUS_LABELS, hasSegmentGrid, isTerminal, playableSources } from "./videoStatus";
+import NarrationExtensionDialog from "./storyboard/NarrationExtensionDialog";
 import StoryboardBoard from "./storyboard/StoryboardBoard";
 import StoryboardProgress from "./storyboard/StoryboardProgress";
 import StoryboardSheet from "./storyboard/StoryboardSheet";
@@ -543,6 +546,7 @@ export default function VideoWorkspace({
   const [templateOpen, setTemplateOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [segmentEdit, setSegmentEdit] = useState(null);
+  const [extensionReview, setExtensionReview] = useState(null);
   const fileRef = useRef(null);
   const endFileRef = useRef(null);
   const scriptFileRef = useRef(null);
@@ -687,13 +691,26 @@ export default function VideoWorkspace({
     void storyboard.revise({ instruction: text });
   };
 
-  const confirmGenerate = () => {
-    if (!canGenerate) return;
+  // The backend lengthens shots to fit their synthesized narration; ask before that happens.
+  const reviewExtensions = (proceed) => {
+    const extensions = narrationExtensions(board.storyboard);
+    if (!extensions.length) {
+      proceed();
+      return;
+    }
+    setExtensionReview({ extensions, totalSeconds: storyboardSeconds(board.storyboard), proceed });
+  };
+
+  const startGenerate = () => {
     const confirmed = board.storyboard;
     const { baseProjectId } = board;
     storyboard.close();
     setBoardVisible(false);
     void runVideo({ storyboard: confirmed, modelKey: model.modelKey, ...mediaOptions(), ...(baseProjectId && { baseProjectId }) });
+  };
+
+  const confirmGenerate = () => {
+    if (canGenerate) reviewExtensions(startGenerate);
   };
 
   const openMessage = (message, isLatest) => {
@@ -727,14 +744,16 @@ export default function VideoWorkspace({
 
   const submitSegmentEdit = (turn) => {
     if (!canGenerate) return;
-    const edited = board.storyboard;
-    closeSegmentEdit();
-    void runVideo({
-      storyboard: edited,
-      modelKey: turn.modelKey,
-      ...turn.options,
-      baseProjectId: turn.projectId,
-      replace: turn,
+    reviewExtensions(() => {
+      const edited = board.storyboard;
+      closeSegmentEdit();
+      void runVideo({
+        storyboard: edited,
+        modelKey: turn.modelKey,
+        ...turn.options,
+        baseProjectId: turn.projectId,
+        replace: turn,
+      });
     });
   };
 
@@ -1321,6 +1340,14 @@ export default function VideoWorkspace({
         />
       )}
       <ScriptTemplateDialog open={templateOpen} onOpenChange={setTemplateOpen} />
+      <NarrationExtensionDialog
+        review={extensionReview}
+        onConfirm={() => {
+          extensionReview.proceed();
+          setExtensionReview(null);
+        }}
+        onCancel={() => setExtensionReview(null)}
+      />
       <AlertDialog open={deleteOpen && Boolean(sessions.activeId)} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>

@@ -56,7 +56,7 @@ Rules:
 - A static camera must not push in or pull out.
 - Write title, action, environment, style, lighting, constraints, narration and onScreenText in the user's language.
 - Keep every text the user put in quotes (「」『』"" “”) verbatim.
-- Put step titles, labels or callout text that should appear on screen into onScreenText (the renderer draws them crisply) and keep narration concise (~4 chars/sec). Never ask the video model to render written text, signs or logos in action/environment unless the user specifically asked for text inside the physical scene.
+- Put step titles, labels or callout text that should appear on screen into onScreenText (the renderer draws them crisply) and keep narration concise (about 4.4 Chinese characters per second, plus short pauses at punctuation). Never ask the video model to render written text, signs or logos in action/environment unless the user specifically asked for text inside the physical scene.
 - Keep the converted prompt of every shot under ${PROMPT_LIMIT} characters.`;
 
 const DRAFT_RULES = `Plan structured shots whose durations add up exactly to durationSeconds.

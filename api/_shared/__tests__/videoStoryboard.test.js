@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const {
   applyNarrationDurations,
+  estimateNarrationSeconds,
   assertRevisionScope,
   assertSceneFidelity,
   assertScriptFidelity,
@@ -426,6 +427,14 @@ describe("Phase 4: static image shots, narration, onScreenText and timeline sett
     ]);
     const warnings = storyboardWarnings(sb);
     expect(warnings.map((w) => w.code)).toEqual(["narration_too_long"]);
+    expect(warnings[0].message).toContain("此幕需至少 6 秒（目前 2 秒）");
+  });
+
+  it("estimates narration from Han characters, Latin words, digits and pauses", () => {
+    // A synthesized zh-TW sample of this line ran 6.725 seconds.
+    expect(estimateNarrationSeconds("清潔人員用專用抹布沿桌面邊框擦過，再走內部 S 型帶走可見污漬。")).toBe(6.7);
+    expect(estimateNarrationSeconds("2026 年")).toBe(1.2);
+    expect(estimateNarrationSeconds("」。")).toBe(0);
   });
 });
 
