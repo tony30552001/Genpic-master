@@ -10,11 +10,12 @@ const {
 } = require("../_shared/blobStorage");
 const { SpeechTtsError, isValidSpeechVoice, synthesizeSpeech } = require("../_shared/speechTts");
 const { resolveSpeechConfig } = require("../_shared/videoPolicy");
-const { BGM_CONTENT_TYPE, isValidBgmTrack, readBgmTrack } = require("../_shared/videoBgm");
+const { BGM_CONTENT_TYPE, bgmTrackVersion, isValidBgmTrack, readBgmTrack } = require("../_shared/videoBgm");
 
 const VOICE_PREVIEW_TEXT = "歡迎使用智繪影片旁白，這段試聽能協助您挑選最適合影片風格的語音。";
 const VOICE_PREVIEW_CACHE = "private, max-age=604800";
-const BGM_CACHE = "private, max-age=31536000, immutable";
+const BGM_VERSIONED_CACHE = "private, max-age=31536000, immutable";
+const BGM_UNVERSIONED_CACHE = "private, no-cache";
 
 const voicePreviewBlobName = (voiceId) => {
   const hash = crypto.createHash("sha256").update(voiceId + VOICE_PREVIEW_TEXT).digest("hex").slice(0, 8);
@@ -92,6 +93,7 @@ const handleVoicePreview = async (context, req, voiceId, tenantId) => {
   }
 };
 
+// Only a URL naming the current version may be cached forever; the track can be replaced.
 const handleBgm = async (context, req, trackId) => {
   if (!isValidBgmTrack(trackId)) {
     context.res = error("找不到這首配樂", "not_found", 404, req);
@@ -100,7 +102,7 @@ const handleBgm = async (context, req, trackId) => {
   const buffer = await readBgmTrack(trackId);
   context.res = audioResponse(req, {
     contentType: BGM_CONTENT_TYPE,
-    cacheControl: BGM_CACHE,
+    cacheControl: req.query?.v === bgmTrackVersion(trackId) ? BGM_VERSIONED_CACHE : BGM_UNVERSIONED_CACHE,
     body: buffer,
     contentLength: buffer.length,
   });
@@ -108,7 +110,7 @@ const handleBgm = async (context, req, trackId) => {
 
 /**
  * GET /api/video-audio/voices/:voiceId/preview — cached Speech sample.
- * GET /api/video-audio/bgm/:trackId — bundled CC0 background music.
+ * GET /api/video-audio/bgm/:trackId?v=<version> — bundled CC0 background music.
  */
 module.exports = async function (context, req) {
   const method = (req.method || "").toUpperCase();

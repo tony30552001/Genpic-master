@@ -383,8 +383,8 @@ export const videoSubtitlesDownloadUrl = ({ projectId }) =>
 export const getVoicePreview = ({ voiceId, signal }) =>
   apiGetBlob(`${API_BASE_URL}/video-audio/voices/${encodeURIComponent(voiceId)}/preview`, { signal });
 
-export const getBgmTrack = ({ trackId, signal }) =>
-  apiGetBlob(`${API_BASE_URL}/video-audio/bgm/${encodeURIComponent(trackId)}`, { signal });
+export const getBgmTrack = ({ trackId, version, signal }) =>
+  apiGetBlob(`${API_BASE_URL}/video-audio/bgm/${encodeURIComponent(trackId)}?v=${encodeURIComponent(version)}`, { signal });
 
 export const getUploadAudio = ({ uploadId, signal }) =>
   apiGetBlob(`${API_BASE_URL}/uploads/${encodeURIComponent(uploadId)}/audio`, { signal });

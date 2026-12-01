@@ -8,7 +8,7 @@ const blobStorage = require("../blobStorage");
 blobStorage.generatedBlobExists = vi.fn();
 blobStorage.uploadGeneratedBlob = vi.fn();
 
-const { BGM_TRACKS, ensurePresetBgmBlob, readBgmTrack } = require("../videoBgm");
+const { BGM_TRACKS, bgmTrackVersion, ensurePresetBgmBlob, readBgmTrack } = require("../videoBgm");
 
 describe("bundled background music", () => {
   beforeEach(() => {
@@ -29,7 +29,7 @@ describe("bundled background music", () => {
     const blobName = await ensurePresetBgmBlob("calm-ambient");
     const again = await ensurePresetBgmBlob("calm-ambient");
 
-    expect(blobName).toMatch(/^videos\/bgm-presets\/calm-ambient-[0-9a-f]{12}\.mp3$/);
+    expect(blobName).toBe(`videos/bgm-presets/calm-ambient-${bgmTrackVersion("calm-ambient")}.mp3`);
     expect(again).toBe(blobName);
     expect(blobStorage.uploadGeneratedBlob).toHaveBeenCalledTimes(1);
     expect(blobStorage.uploadGeneratedBlob.mock.calls[0][0]).toMatchObject({ blobName, contentType: "audio/mpeg" });

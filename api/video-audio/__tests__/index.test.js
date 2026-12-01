@@ -20,11 +20,12 @@ speechTts.synthesizeSpeech = vi.fn();
 videoPolicy.resolveSpeechConfig = vi.fn();
 
 const handler = require("../index");
+const { bgmTrackVersion } = require("../../_shared/videoBgm");
 
 const speechConfig = { apiKey: "key", region: "eastasia" };
-const invoke = async (params) => {
+const invoke = async (params, query = {}) => {
   const context = {};
-  await handler(context, { method: "GET", headers: {}, params });
+  await handler(context, { method: "GET", headers: {}, params, query });
   return context.res;
 };
 
@@ -105,13 +106,17 @@ describe("video audio API", () => {
     expect(blobStorage.generatedBlobExists).not.toHaveBeenCalled();
   });
 
-  it("serves bundled background music with a long cache", async () => {
-    const res = await invoke({ trackId: "lofi-focus" });
+  it("caches bundled background music forever only at its current version", async () => {
+    const res = await invoke({ trackId: "lofi-focus" }, { v: bgmTrackVersion("lofi-focus") });
 
     expect(res.status).toBe(200);
     expect(res.headers["Content-Type"]).toBe("audio/mpeg");
     expect(res.headers["Cache-Control"]).toBe("private, max-age=31536000, immutable");
     expect(Buffer.isBuffer(res.body)).toBe(true);
     expect(res.headers["Content-Length"]).toBe(res.body.length);
+
+    const stale = await invoke({ trackId: "lofi-focus" }, { v: "replaced" });
+    expect(stale.status).toBe(200);
+    expect(stale.headers["Cache-Control"]).toBe("private, no-cache");
   });
 });

@@ -441,9 +441,9 @@ addOperation("/api/video-audio/voices/{voiceId}/preview", "get", {
 
 addOperation("/api/video-audio/bgm/{trackId}", "get", {
   summary: "Play a bundled background music track",
-  description: `Streams one of the bundled CC0 MP3 tracks (${BGM_TRACKS.map((track) => track.id).join(", ")}). Returns 404 for any other id.`,
+  description: `Streams one of the bundled CC0 MP3 tracks (${BGM_TRACKS.map((track) => track.id).join(", ")}). Returns 404 for any other id. Responses are cacheable forever only when v equals the track's current version from /api/me bgmTracks; otherwise the client must revalidate.`,
   tags: ["Video"],
-  parameters: pathParameters("trackId"),
+  parameters: [...pathParameters("trackId"), { name: "v", in: "query", required: false, schema: { type: "string" } }],
   successContentType: "audio/mpeg",
   successSchema: { type: "string", format: "binary" },
 });
@@ -1141,12 +1141,13 @@ paths["/api/me"].get.responses[200] = response("Profile and public image model m
             description: "Bundled CC0 background music the storyboard global.bgm preset may reference",
             items: {
               type: "object",
-              required: ["id", "label", "mood", "scenes"],
+              required: ["id", "label", "mood", "scenes", "version"],
               properties: {
                 id: { type: "string", enum: BGM_TRACKS.map((track) => track.id) },
                 label: { type: "string" },
                 mood: { type: "string" },
                 scenes: { type: "string" },
+                version: { type: "string", description: "Content hash; pass it as v when fetching the track" },
               },
             },
           },

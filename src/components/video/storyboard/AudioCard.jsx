@@ -32,15 +32,18 @@ const splitVoiceLabel = (label) => {
 };
 
 const voiceClip = (voiceId) => ({ id: `voice:${voiceId}`, load: () => getVoicePreview({ voiceId }) });
-const trackClip = (trackId) => ({ id: `bgm:${trackId}`, load: () => getBgmTrack({ trackId }) });
+const trackClip = ({ id, version }) => ({ id: `bgm:${id}:${version}`, load: () => getBgmTrack({ trackId: id, version }) });
 const uploadClip = (uploadId, file = null) => ({
   id: `upload:${uploadId}`,
   load: () => (file ? Promise.resolve(file) : getUploadAudio({ uploadId })),
 });
 
-const bgmClip = (bgm, uploads) => {
+const bgmClip = (bgm, uploads, tracks) => {
   if (!bgm) return null;
-  if (bgm.source === "preset") return trackClip(bgm.trackId);
+  if (bgm.source === "preset") {
+    const track = tracks.find((item) => item.id === bgm.trackId);
+    return track ? trackClip(track) : null;
+  }
   return uploadClip(bgm.uploadId, uploads.find((item) => item.uploadId === bgm.uploadId)?.file);
 };
 
@@ -120,7 +123,7 @@ export default function AudioCard({
   const trackName = bgmLabel(bgm, bgmTracks);
   const summary = [hasNarration ? voiceName : "無旁白", trackName].join(" · ");
   const mixVoice = hasNarration && speechReady ? voiceClip(voiceId) : null;
-  const mixMusic = bgmClip(bgm, uploads);
+  const mixMusic = bgmClip(bgm, uploads, bgmTracks);
   const uploadOptions = bgm?.source === "upload" && !uploads.some((item) => item.uploadId === bgm.uploadId)
     ? [...uploads, { uploadId: bgm.uploadId, fileName: bgm.fileName, file: null }]
     : uploads;
@@ -175,7 +178,7 @@ export default function AudioCard({
                   label={track.label}
                   status={preview.status(key)}
                   seconds={preview.seconds}
-                  onClick={play(key, { music: trackClip(track.id) })}
+                  onClick={play(key, { music: trackClip(track) })}
                 />
               )}
             >

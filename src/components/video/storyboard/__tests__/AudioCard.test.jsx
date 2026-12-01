@@ -13,8 +13,8 @@ vi.mock("@/services/storageService", () => ({ uploadFile: vi.fn() }));
 
 const UPLOAD_ID = "55555555-5555-4555-8555-555555555555";
 const tracks = [
-  { id: "warm-chill", label: "溫暖舒緩", mood: "柔和感性", scenes: "品牌故事" },
-  { id: "calm-ambient", label: "平靜專注", mood: "低調陪襯", scenes: "長篇解說" },
+  { id: "warm-chill", label: "溫暖舒緩", mood: "柔和感性", scenes: "品牌故事", version: "aaa111" },
+  { id: "calm-ambient", label: "平靜專注", mood: "低調陪襯", scenes: "長篇解說", version: "bbb222" },
 ];
 const speech = {
   configured: true,

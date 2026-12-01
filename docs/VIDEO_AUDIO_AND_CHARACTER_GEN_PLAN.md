@@ -18,17 +18,17 @@
 
 ### 1. CC0 配樂曲庫（單一來源）
 
-來源為 `AERIS MUSIC CC0` 與 `FreePD CC0`（Internet Archive 典藏）。下載後統一以 FFmpeg 轉為 `48kHz / stereo / 128kbps MP3`，並以 `loudnorm` 做響度正規化，存放於 `api/assets/bgm/`；`api/assets/bgm/LICENSES.md` 紀錄每首出處與 CC0 1.0 聲明。
+來源為 `FreePD CC0`（Internet Archive 典藏，Kevin MacLeod 與 Bryan Teoh 的公眾領域作品）。原本採用的 AERIS MUSIC 曲目由同一範本生成，試聽時聽起來都像同一首，已全數替換；新增曲目前須比對前 15 秒試聽確認風格可明顯區分。下載後統一以 FFmpeg 轉為 `48kHz / stereo / 128kbps MP3`，並以 `loudnorm` 做響度正規化，存放於 `api/assets/bgm/`；`api/assets/bgm/LICENSES.md` 紀錄每首出處與 CC0 1.0 聲明。
 
 | `trackId` | 中文名稱 | 風格標籤 | 來源（CC0 1.0） | 適用場景 |
 | --- | --- | --- | --- | --- |
-| `corporate-bright` | 明亮企業 | 輕快正向 | AERIS `horizon-monolith.mp3` | 產品發表、公司簡介、成果展示 |
-| `corporate-clean` | 清爽簡約 | 乾淨俐落 | AERIS `evergreen-open-road.mp3` | 操作教學、SOP 流程導覽 |
-| `upbeat-energy` | 活力動感 | 節奏明快 | AERIS `overdrive-signal-lost.mp3` | 活動宣傳、快節奏介紹 |
+| `corporate-bright` | 明亮企業 | 輕快正向 | FreePD `upbeat/Inventing Flight.mp3` | 產品發表、公司簡介、成果展示 |
+| `corporate-clean` | 清爽簡約 | 乾淨俐落 | FreePD `upbeat/From Page to Practice.mp3` | 操作教學、SOP 流程導覽 |
+| `upbeat-energy` | 活力動感 | 節奏明快 | FreePD `misc/Funkeriffic.mp3` | 活動宣傳、快節奏介紹 |
 | `upbeat-playful` | 輕鬆活潑 | 親切有趣 | FreePD `upbeat/here_we_go.mp3` | 日常分享、生活化短片 |
-| `warm-chill` | 溫暖舒緩 | 柔和感性 | AERIS `afterglow-vast.mp3` | 品牌故事、溫馨回顧 |
-| `calm-ambient` | 平靜專注 | 低調陪襯 | AERIS `quiet-room.mp3` | 長篇解說、知識型簡報 |
-| `lofi-focus` | 質感 Lofi | 現代沉穩 | AERIS `bedroom-window-outlands.mp3` | 深度講解、設計與科技展示 |
+| `warm-chill` | 溫暖舒緩 | 柔和感性 | FreePD `misc/Wisdom in the Sun.mp3` | 品牌故事、溫馨回顧 |
+| `calm-ambient` | 平靜專注 | 低調陪襯 | FreePD `misc/Infinite Peace.mp3` | 長篇解說、知識型簡報 |
+| `lofi-focus` | 質感 Lofi | 現代沉穩 | FreePD `electronic/Meditating Beat.mp3` | 深度講解、設計與科技展示 |
 
 - `api/_shared/videoBgm.js` 定義曲目清單、中繼資料、音量檔位與檔案解析；`/api/me` 以 `videoSettings.bgmTracks` 回傳給前端，前端與 AI 代理都依此清單運作。
 - 試聽與合成共用同一份資產：
