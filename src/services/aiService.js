@@ -348,12 +348,14 @@ export const renderVideoProject = async ({ projectId }) =>
 
 // Resolves when the project's render succeeded. The worker times out every
 // render, so it always settles.
-export const waitForVideoRender = async ({ projectId, signal, pollIntervalMs = 3000 }) => {
+// `onProgress` receives the render on every poll while it is queued or processing.
+export const waitForVideoRender = async ({ projectId, signal, onProgress, pollIntervalMs = 3000 }) => {
   for (;;) {
     const { render } = await getVideoProject({ projectId, signal });
     if (!render) throw new Error("找不到影片合併工作，請重新合併");
     if (render?.status === "succeeded") return render;
     if (render?.status === "failed") throw new Error(render.error?.message || "影片合併失敗，請重新合併");
+    onProgress?.(render);
     await abortableDelay(pollIntervalMs, signal);
   }
 };

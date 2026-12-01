@@ -43,6 +43,7 @@ import SegmentEditDialog from "./SegmentEditDialog";
 import SegmentGrid, { ViewModeToggle } from "./SegmentGrid";
 import { STATUS_LABELS, hasSegmentGrid, isTerminal, playableSources } from "./videoStatus";
 import NarrationExtensionDialog from "./storyboard/NarrationExtensionDialog";
+import MergeProgress from "./MergeProgress";
 import StoryboardBoard from "./storyboard/StoryboardBoard";
 import StoryboardProgress from "./storyboard/StoryboardProgress";
 import StoryboardSheet from "./storyboard/StoryboardSheet";
@@ -272,13 +273,13 @@ function MergeBar({ turn, onMerge }) {
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-3 rounded-xl bg-muted/50 py-2 pl-3 pr-2">
-        <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-muted-foreground" aria-live="polite">
-          {turn.mergeStatus === "failed"
-            ? segmentCount > 0 ? "分段仍可播放或下載。" : "成片合成失敗，請重試。"
-            : segmentCount > 1
-              ? `正在自動合成 ${segmentCount} 段影片（含旁白、字幕與轉場），完成後會存入素材中心。`
-              : "正在自動合成影片（含靜態圖幕、旁白與字幕），完成後會存入素材中心。"}
-        </p>
+        {turn.mergeStatus === "failed" ? (
+          <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-muted-foreground">
+            {segmentCount > 0 ? "分段仍可播放或下載。" : "成片合成失敗，請重試。"}
+          </p>
+        ) : (
+          <MergeProgress phase={turn.mergePhase} startedAt={turn.mergeStartedAt} segmentCount={segmentCount} />
+        )}
         {turn.mergeStatus === "failed" && <Button
           type="button"
           size="sm"

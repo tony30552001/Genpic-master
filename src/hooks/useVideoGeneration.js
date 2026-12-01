@@ -27,11 +27,22 @@ export default function useVideoGeneration({ onSaved, onMerged, initialTurns = n
 
   const finishRender = useCallback(async (turn, signal, retry = false) => {
     const { clientId, projectId } = turn;
-    update(clientId, { mergeStatus: "merging", mergeError: null });
+    update(clientId, { mergeStatus: "merging", mergeError: null, mergePhase: null, mergeStartedAt: null });
     let render = null;
     try {
       if (retry) await renderVideoProject({ projectId });
-      render = await waitForVideoRender({ projectId, signal });
+      render = await waitForVideoRender({
+        projectId, signal,
+        // Anchored once to the server's elapsed time, so the client clock only ticks from there.
+        onProgress: ({ phase, elapsedSeconds }) => {
+          if (signal.aborted) return;
+          setTurns((current) => current.map((item) => item.clientId === clientId ? {
+            ...item,
+            mergePhase: phase,
+            mergeStartedAt: item.mergeStartedAt ?? Date.now() - elapsedSeconds * 1000,
+          } : item));
+        },
+      });
     } catch (error) {
       if (!signal.aborted) update(clientId, { mergeStatus: "failed", mergeError: error.message });
       return;

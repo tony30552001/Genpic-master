@@ -26,6 +26,13 @@ const renderSummary = (row) =>
         status: row.status,
         completedAt: row.completed_at,
         hasSubtitles: Boolean(row.subtitle_blob_name),
+        // Elapsed time comes from the database clock, so clients need not trust their own.
+        ...(row.status === "queued" || row.status === "processing"
+          ? {
+              phase: row.status === "queued" && row.error_code === "retrying" ? "retrying" : row.status,
+              elapsedSeconds: Math.max(0, Math.round(Number(row.elapsed_seconds) || 0)),
+            }
+          : {}),
         ...(row.status === "failed"
           ? {
               error: {
@@ -40,7 +47,8 @@ const renderSummary = (row) =>
 /** The project's newest render, or null when it was never rendered. */
 const getLatestVideoRender = async (projectId) => {
   const result = await query(
-    `SELECT id, status, subtitle_blob_name, error_code, error_message, completed_at
+    `SELECT id, status, subtitle_blob_name, error_code, error_message, completed_at,
+            EXTRACT(EPOCH FROM now() - created_at)::float8 AS elapsed_seconds
      FROM video_renders
      WHERE project_id = $1
      ORDER BY created_at DESC

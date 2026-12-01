@@ -51,6 +51,23 @@ describe("useVideoGeneration", () => {
     expect(onMerged).toHaveBeenCalledOnce();
   });
 
+  it("shows the render phase and anchors its clock to the server's elapsed time", async () => {
+    const { result } = setup([segment(0), segment(1)]);
+    vi.spyOn(Date, "now").mockReturnValue(100_000);
+    let finish;
+    waitForVideoRender.mockImplementation(({ onProgress }) => {
+      onProgress({ status: "processing", phase: "processing", elapsedSeconds: 30 });
+      onProgress({ status: "queued", phase: "retrying", elapsedSeconds: 45 });
+      return new Promise((resolve) => { finish = resolve; });
+    });
+    let submitted;
+    await act(async () => { submitted = result.current.submit(request); });
+    expect(result.current.turns[0]).toMatchObject({ mergeStatus: "merging", mergePhase: "retrying", mergeStartedAt: 70_000 });
+    await act(async () => { finish({ status: "succeeded" }); await submitted; });
+    expect(result.current.turns[0]).toMatchObject({ mergeStatus: "merged" });
+    vi.restoreAllMocks();
+  });
+
   it("keeps finished segments after a render failure and only queues a new render on retry", async () => {
     const { result, onSaved } = setup([segment(0), segment(1)]);
     waitForVideoRender.mockRejectedValueOnce(new Error("合併逾時"));
@@ -128,7 +145,7 @@ describe("useVideoGeneration", () => {
     const { result } = renderHook(() => useVideoGeneration({ onSaved, onMerged }));
 
     await act(() => result.current.submit(request));
-    expect(waitForVideoRender).toHaveBeenCalledWith({ projectId: "p-static", signal: expect.any(AbortSignal) });
+    expect(waitForVideoRender).toHaveBeenCalledWith({ projectId: "p-static", signal: expect.any(AbortSignal), onProgress: expect.any(Function) });
     expect(onSaved).not.toHaveBeenCalled();
     expect(onMerged).toHaveBeenCalledOnce();
     expect(result.current.turns[0]).toMatchObject({

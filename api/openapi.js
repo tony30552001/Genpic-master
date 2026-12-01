@@ -476,7 +476,7 @@ addOperation("/api/video-projects", "post", {
 
 addOperation("/api/video-projects/{id}", "get", {
   summary: "Get an owned video project with the status of each segment",
-  description: "Each segment includes status, shotIds and reuse provenance. After cancellation the project remains processing while submitted segments finish, then becomes cancelled. Otherwise status is failed on a segment failure, succeeded when all succeeded, processing once started, or queued. Successful multi-segment projects automatically queue one render, including projects composed entirely of reused segments. render contains the newest { renderId, status, completedAt, error? }, or null if none exists. Successful renders are automatically saved to history.",
+  description: "Each segment includes status, shotIds and reuse provenance. After cancellation the project remains processing while submitted segments finish, then becomes cancelled. Otherwise status is failed on a segment failure, succeeded when all succeeded, processing once started, or queued. Successful multi-segment projects automatically queue one render, including projects composed entirely of reused segments. render contains the newest { renderId, status, completedAt, phase?, elapsedSeconds?, error? }, or null if none exists. While queued or processing, phase is queued, processing or retrying (queued again after a transient failure) and elapsedSeconds is the time since the render was queued, measured by the database clock. Successful renders are automatically saved to history.",
   tags: ["Video"],
   parameters: pathParameters("id"),
 });

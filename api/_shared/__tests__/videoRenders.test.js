@@ -299,7 +299,7 @@ describe("requestVideoRender", () => {
     db.query.mockImplementation(async (sql) => {
       if (sql.includes("INSERT INTO video_renders")) inserted = true;
       if (inserted && sql.includes("FROM video_renders")) {
-        return { rows: [{ id: "r1", status: "queued", subtitle_blob_name: null, completed_at: null }] };
+        return { rows: [{ id: "r1", status: "queued", subtitle_blob_name: null, completed_at: null, elapsed_seconds: 4.6 }] };
       }
       return respondNormally(sql);
     });
@@ -309,10 +309,17 @@ describe("requestVideoRender", () => {
       status: "queued",
       hasSubtitles: false,
       completedAt: null,
+      phase: "queued",
+      elapsedSeconds: 5,
     });
     const insert = db.query.mock.calls.find(([sql]) => sql.includes("INSERT INTO video_renders"));
     expect(insert[0]).toContain("ON CONFLICT (project_id) WHERE status <> 'failed' DO NOTHING");
     expect(insert[1]).toEqual(["t", "u", "p1"]);
+  });
+
+  it("reports a render that waits to retry", async () => {
+    project(["succeeded", "succeeded"], { id: "r1", status: "queued", error_code: "retrying", elapsed_seconds: 70 });
+    await expect(requestVideoRender(owner)).resolves.toMatchObject({ phase: "retrying", elapsedSeconds: 70 });
   });
 
   it("returns an existing render even when new renders are disabled", async () => {
