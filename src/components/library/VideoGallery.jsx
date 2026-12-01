@@ -5,6 +5,7 @@ import { AlertCircle, Loader2 } from "@/components/icons/lucideStatus";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { downloadVideo, downloadVideoSubtitles, getVideoPlayback } from "@/services/aiService";
+import { videoFileName } from "@/components/video/videoFileName";
 
 // Signed playback URLs live for an hour; renew them five minutes early.
 const PLAYBACK_RENEW_MARGIN_MS = 5 * 60 * 1000;
@@ -140,7 +141,7 @@ function VideoPlayerDialog({ item, onClose, onDelete }) {
     setDownloading(true);
     setError("");
     try {
-      saveBlob(await downloadVideo({ projectId: item.videoProjectId }), `pixora-${item.id}.mp4`);
+      saveBlob(await downloadVideo({ projectId: item.videoProjectId }), videoFileName(item.userScript, "mp4"));
     } catch (caught) {
       setError(caught.message || "影片下載失敗");
     } finally {
@@ -152,7 +153,7 @@ function VideoPlayerDialog({ item, onClose, onDelete }) {
     setDownloadingSrt(true);
     setError("");
     try {
-      saveBlob(await downloadVideoSubtitles({ projectId: item.videoProjectId }), `pixora-${item.id}.srt`);
+      saveBlob(await downloadVideoSubtitles({ projectId: item.videoProjectId }), videoFileName(item.userScript, "srt"));
     } catch (caught) {
       setError(caught.message || "字幕下載失敗");
     } finally {

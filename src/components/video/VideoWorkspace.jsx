@@ -42,6 +42,7 @@ import VideoStream from "./VideoStream";
 import SegmentEditDialog from "./SegmentEditDialog";
 import SegmentGrid, { ViewModeToggle } from "./SegmentGrid";
 import { STATUS_LABELS, hasSegmentGrid, isTerminal, playableSources } from "./videoStatus";
+import { videoFileName } from "./videoFileName";
 import NarrationExtensionDialog from "./storyboard/NarrationExtensionDialog";
 import MergeProgress from "./MergeProgress";
 import StoryboardBoard from "./storyboard/StoryboardBoard";
@@ -251,11 +252,11 @@ function AgentMessage({ message, isLatest, onOpen, onQuestion }) {
   );
 }
 
-const saveSubtitleBlob = (blob, projectId) => {
+const saveSubtitleBlob = (blob, title) => {
   const href = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = href;
-  link.download = `pixora-video-${projectId}.srt`;
+  link.download = videoFileName(title, "srt");
   link.click();
   setTimeout(() => URL.revokeObjectURL(href), 0);
 };
@@ -457,7 +458,7 @@ function VideoTurn({ turn, isActive, onOpen, onRegenerate, onRetry, onCancel, on
             variant="ghost"
             size="sm"
             className="gap-1.5 text-xs"
-            onClick={() => onDownloadSubtitles(turn.projectId)}
+            onClick={() => onDownloadSubtitles(turn)}
           >
             <FileText className="size-3.5" aria-hidden="true" />下載字幕 (.srt)
           </Button>
@@ -465,7 +466,7 @@ function VideoTurn({ turn, isActive, onOpen, onRegenerate, onRetry, onCancel, on
         {turn.status === "succeeded" && playable.length === 1 && (
           <a
             href={videoDownloadUrl(playable[0])}
-            download={`pixora-video-${turn.projectId}.mp4`}
+            download={videoFileName(turnTitle(turn), "mp4")}
             className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Download className="size-3.5" aria-hidden="true" />下載
@@ -492,6 +493,7 @@ function VideoPlayer({ video, turn, onEditSegment, onClose }) {
       {grid && mode === "grid" ? (
         <SegmentGrid
           turn={turn}
+          title={turnTitle(turn)}
           dark
           onEdit={onEditSegment}
           className="mx-auto mt-3 min-h-0 w-full max-w-5xl flex-1 pb-[env(safe-area-inset-bottom)] animate-in fade-in duration-(--motion-enter) ease-emphasized"
@@ -500,6 +502,7 @@ function VideoPlayer({ video, turn, onEditSegment, onClose }) {
         <SegmentedPlayer
           key={sources[0].jobId || sources[0].projectId}
           sources={sources}
+          title={turn ? turnTitle(turn) : ""}
           autoPlay
           dark
           className="mx-auto my-auto max-h-[calc(100dvh-5rem)] w-full max-w-5xl"
@@ -813,10 +816,10 @@ export default function VideoWorkspace({
 
   const openHistory = (item) => setPlayerVideo({ projectId: item.videoProjectId });
 
-  const handleDownloadSubtitles = async (projectId) => {
+  const handleDownloadSubtitles = async (turn) => {
     setSubmitError("");
     try {
-      saveSubtitleBlob(await downloadVideoSubtitles({ projectId }), projectId);
+      saveSubtitleBlob(await downloadVideoSubtitles({ projectId: turn.projectId }), turnTitle(turn));
     } catch (error) {
       setSubmitError(error.message || "字幕下載失敗");
     }
@@ -1248,13 +1251,13 @@ export default function VideoWorkspace({
                   variant="ghost"
                   size="sm"
                   className="gap-1.5 text-xs"
-                  onClick={() => void handleDownloadSubtitles(activeTurn.projectId)}
+                  onClick={() => void handleDownloadSubtitles(activeTurn)}
                 >
                   <FileText className="size-3.5" aria-hidden="true" />下載字幕
                 </Button>
               )}
               {activeTurn.status === "succeeded" && activeSources.length === 1 && (
-                <a href={videoDownloadUrl(activeSources[0])} download={`pixora-video-${activeTurn.projectId}.mp4`} className="inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" aria-label="下載影片">
+                <a href={videoDownloadUrl(activeSources[0])} download={videoFileName(turnTitle(activeTurn), "mp4")} className="inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" aria-label="下載影片">
                   <Download className="size-4" aria-hidden="true" />
                 </a>
               )}
@@ -1263,11 +1266,12 @@ export default function VideoWorkspace({
               <SegmentGrid
                 key={activeTurn.clientId}
                 turn={activeTurn}
+                title={turnTitle(activeTurn)}
                 onEdit={segmentEditor(activeTurn)}
                 className="min-h-0 flex-1 p-4 animate-in fade-in duration-(--motion-enter) ease-emphasized"
               />
             ) : activeSources.length > 0 ? (
-              <SegmentedPlayer key={activeSources[0].jobId || activeSources[0].projectId} sources={activeSources} className="min-h-0 flex-1" />
+              <SegmentedPlayer key={activeSources[0].jobId || activeSources[0].projectId} sources={activeSources} title={turnTitle(activeTurn)} className="min-h-0 flex-1" />
             ) : (
               <p className="m-auto text-sm text-muted-foreground">第 1 段完成後即可依序播放</p>
             )}

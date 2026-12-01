@@ -3,12 +3,13 @@ import { Download } from "@/components/icons/lucideControls";
 import { cn } from "@/lib/utils";
 import { videoDownloadUrl } from "@/services/aiService";
 import VideoStream from "./VideoStream";
+import { videoFileName } from "./videoFileName";
 
 /**
  * Plays a project's segment videos in order, advancing when one ends. With
  * several segments, a segment picker and a per-segment download sit below.
  */
-export default function SegmentedPlayer({ sources, autoPlay = false, dark = false, className, videoClassName }) {
+export default function SegmentedPlayer({ sources, title, autoPlay = false, dark = false, className, videoClassName }) {
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(autoPlay);
   const multiple = sources.length > 1;
@@ -50,7 +51,7 @@ export default function SegmentedPlayer({ sources, autoPlay = false, dark = fals
           </div>
           <a
             href={videoDownloadUrl(source)}
-            download={`pixora-video-part-${index + 1}.mp4`}
+            download={videoFileName(title, "mp4", index + 1)}
             className={cn(
               "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               dark ? "hover:bg-white/10" : "text-muted-foreground hover:bg-muted hover:text-foreground"

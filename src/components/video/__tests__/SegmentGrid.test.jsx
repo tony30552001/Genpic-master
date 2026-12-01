@@ -15,6 +15,7 @@ describe("SegmentGrid", () => {
   it("streams finished segments and downloads only through the separate file link", async () => {
     render(
       <SegmentGrid
+        title="春季新品發表"
         turn={{
           segments: [
             { index: 0, jobId: "a", status: "succeeded", durationSeconds: 5, reused: true },
@@ -29,6 +30,7 @@ describe("SegmentGrid", () => {
     expect(cards).toHaveLength(3);
     await waitFor(() => expect(screen.getByLabelText("第 1 段影片")).toHaveAttribute("src", "https://example.test/a?read"));
     expect(screen.getByRole("link", { name: "下載第 1 段" })).toHaveAttribute("href", "/api/video-jobs/a/video");
+    expect(screen.getByRole("link", { name: "下載第 1 段" })).toHaveAttribute("download", "春季新品發表-第1段.mp4");
     expect(getSegmentPlayback).toHaveBeenCalledTimes(1);
     expect(cards[0]).toHaveTextContent("第 1 段 · 5 秒 · 沿用");
     expect(cards[1]).not.toHaveTextContent("沿用");

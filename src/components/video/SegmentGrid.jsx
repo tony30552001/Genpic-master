@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { segmentStatusLabel } from "./videoStatus";
 import VideoStream from "./VideoStream";
 import { videoDownloadUrl } from "@/services/aiService";
+import { videoFileName } from "./videoFileName";
 
 const MODES = [
   { value: "grid", label: "網格", Icon: Grid2X2 },
@@ -50,7 +51,7 @@ const pauseOthers = (event) => {
     });
 };
 
-function SegmentCard({ segment, dark, onEdit }) {
+function SegmentCard({ segment, title, dark, onEdit }) {
   const failed = segment.status === "failed";
   const ready = segment.status === "succeeded";
   return (
@@ -121,7 +122,7 @@ function SegmentCard({ segment, dark, onEdit }) {
           {ready && (
             <a
               href={videoDownloadUrl({ jobId: segment.jobId })}
-              download={`pixora-video-part-${segment.index + 1}.mp4`}
+              download={videoFileName(title, "mp4", segment.index + 1)}
               className={cn(
                 "inline-flex size-7 shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 dark ? "hover:bg-white/10 hover:text-white" : "hover:bg-muted hover:text-foreground"
@@ -139,10 +140,11 @@ function SegmentCard({ segment, dark, onEdit }) {
 
 /**
  * Every segment of a turn as a card: finished segments play inline, the rest
- * show their queue, generation or failure state as they progress. `onEdit`,
- * when given, opens a segment's shots for editing.
+ * show their queue, generation or failure state as they progress. `title`
+ * names downloaded segment files; `onEdit`, when given, opens a segment's
+ * shots for editing.
  */
-export default function SegmentGrid({ turn, dark = false, onEdit, className }) {
+export default function SegmentGrid({ turn, title, dark = false, onEdit, className }) {
   return (
     <ul
       data-segment-grid
@@ -153,6 +155,7 @@ export default function SegmentGrid({ turn, dark = false, onEdit, className }) {
         <SegmentCard
           key={segment.jobId}
           segment={segment}
+          title={title}
           dark={dark}
           onEdit={onEdit && segment.shotIds?.length ? onEdit : undefined}
         />
